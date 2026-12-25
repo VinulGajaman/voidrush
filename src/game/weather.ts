@@ -18,6 +18,8 @@ export interface Mood {
   hazeCool: V; hazeWarm: V; hazeFlat: V; flat: number; hazeGlow: V; /** Mist that shines where the path leads, below the light. */ ahead: V; thick: number; mist: number;
   /** How much light a town throws up into the haze. */
   town: number;
+  /** 1 below trees, where mist lies on the ground and wooded ridges stand behind the land. */
+  woods: number;
   /** Lit windows, street and roof lamps. */
   lights: number;
   rain: number; storm: number; wind: number;
@@ -30,7 +32,7 @@ const EVENING: Mood = {
   side: 47, up: 17, moon: 0, beam: [18.4, 13.8, 7.6], dome: [1, 0.98, 1], even: [0, 0, 0], bounce: [0.6, 0.6, 0.6],
   photo: [1, 1, 1], cover: 0, cloudDark: [0.13, 0.155, 0.19], cloudLit: [0.36, 0.265, 0.21], lining: [0.95, 0.62, 0.36], glare: [1, 0.84, 0.6], stars: 0,
   hazeCool: [0.27, 0.335, 0.42], hazeWarm: [0.55, 0.395, 0.29], hazeFlat: [0.3, 0.3, 0.32], flat: 0, hazeGlow: [0.19, 0.13, 0.072], ahead: [0, 0, 0], thick: 1.5, mist: 1.8,
-  town: 1, lights: 0.16, rain: 0, storm: 0, wind: 1, air: [1, 1, 1],
+  town: 1, woods: 0, lights: 0.16, rain: 0, storm: 0, wind: 1, air: [1, 1, 1],
   exposure: 0.72, rays: [0.46, 0.31, 0.18], shadows: [0.72, 0.97, 1.19], brights: [1.07, 1, 0.89], colour: 0.72,
 };
 export const MOODS = {
@@ -71,19 +73,19 @@ export type MoodName = keyof typeof MOODS;
 /** The same hours below trees: the light is green and even, mist stands between the trunks, and no town shines. */
 const wood = (m: Mood, w: Partial<Mood>, open = 1.9): Mood => {
   // The eyes open for the shade; the sun on a few leaves and the sky between the crowns stay bright, but no more than that.
-  const all = { ...m, town: 0, ...w }, less = (v: V, k: number): V => [v[0] * k, v[1] * k, v[2] * k];
+  const all = { ...m, town: 0, woods: 1, ...w }, less = (v: V, k: number): V => [v[0] * k, v[1] * k, v[2] * k];
   return { ...all, exposure: all.exposure * open, beam: less(all.beam, 0.62), photo: less(all.photo, 0.62), cloudDark: less(all.cloudDark, 0.62), cloudLit: less(all.cloudLit, 0.62), hazeFlat: less(all.hazeFlat, 0.66), hazeGlow: less(all.hazeGlow, 0.62), hazeCool: less(all.hazeCool, 0.62), hazeWarm: less(all.hazeWarm, 0.62), rays: less(all.rays, 0.62), even: less(all.even, 1.5), bounce: less(all.bounce, 1.35), shadows: w.shadows ?? [0.86, 1, 1.02], colour: w.colour ?? 0.86 };
 };
 export const WOOD_MOODS: Record<MoodName, Mood> = {
-  morning: wood(MOODS.morning, { side: -15, up: 23, beam: [26, 19.5, 12], dome: [0.36, 0.42, 0.36], even: [0.55, 0.66, 0.44], bounce: [0.72, 0.84, 0.44], photo: [1.0, 1.15, 1.4], cover: 0.04, cloudDark: [0.6, 0.56, 0.52], cloudLit: [1.5, 1.2, 0.9], glare: [2.6, 1.9, 1.1], hazeFlat: [0.34, 0.33, 0.2], flat: 0.7, hazeGlow: [0.85, 0.62, 0.3], thick: 4.6, mist: 2.2, wind: 0.5, exposure: 1.02, lights: 0, rays: [0.62, 0.46, 0.26], colour: 1.06, shadows: [0.92, 1, 0.95], brights: [1.06, 1, 0.88] }),
-  day: wood(MOODS.day, { side: 13, up: 33, beam: [24, 21.8, 15.6], dome: [0.38, 0.47, 0.46], even: [0.56, 0.7, 0.5], bounce: [0.72, 0.88, 0.46], photo: [0.85, 1.2, 1.75], cover: -0.12, cloudDark: [0.7, 0.8, 0.94], cloudLit: [1.4, 1.42, 1.42], glare: [2.6, 2.3, 1.7], hazeFlat: [0.2, 0.3, 0.32], flat: 0.75, hazeGlow: [0.42, 0.4, 0.26], thick: 3, mist: 1.5, exposure: 1.0, lights: 0, rays: [0.5, 0.46, 0.34], colour: 1.08, shadows: [0.92, 1, 0.95], brights: [1.05, 1, 0.9] }),
+  morning: wood(MOODS.morning, { side: -15, up: 23, beam: [19, 14.4, 9], dome: [0.36, 0.42, 0.36], even: [0.55, 0.66, 0.44], bounce: [0.72, 0.84, 0.44], photo: [1.0, 1.15, 1.4], cover: 0.04, cloudDark: [0.6, 0.56, 0.52], cloudLit: [1.5, 1.2, 0.9], glare: [2.6, 1.9, 1.1], hazeFlat: [0.34, 0.33, 0.2], flat: 0.7, hazeGlow: [0.85, 0.62, 0.3], thick: 4.6, mist: 2.2, wind: 0.5, exposure: 1.02, lights: 0, rays: [0.62, 0.46, 0.26], colour: 1.06, shadows: [0.92, 1, 0.95], brights: [1.06, 1, 0.88] }),
+  day: wood(MOODS.day, { side: 13, up: 33, beam: [17.5, 16, 11.6], dome: [0.38, 0.47, 0.46], even: [0.56, 0.7, 0.5], bounce: [0.72, 0.88, 0.46], photo: [0.85, 1.2, 1.75], cover: -0.12, cloudDark: [0.7, 0.8, 0.94], cloudLit: [1.4, 1.42, 1.42], glare: [2.6, 2.3, 1.7], hazeFlat: [0.2, 0.3, 0.32], flat: 0.75, hazeGlow: [0.42, 0.4, 0.26], thick: 3, mist: 1.5, exposure: 1.0, lights: 0, rays: [0.5, 0.46, 0.34], colour: 1.08, shadows: [0.92, 1, 0.95], brights: [1.05, 1, 0.9] }),
   // Rain in the wood: the open sky ahead makes the mist shine, the trunks stand dark before it and the wet green is deep. The light from ahead is weak and wide, so nothing looks sunny.
-  rain: wood(MOODS.rain, { side: 9, up: 40, beam: [3.5, 4.1, 3.9], dome: [0.05, 0.06, 0.06], even: [0.56, 0.7, 0.62], bounce: [0.5, 0.62, 0.42], photo: [0.9, 1, 1], cloudDark: [0.42, 0.47, 0.48], cloudLit: [0.95, 1.03, 1.02], hazeFlat: [0.4, 0.49, 0.455], hazeGlow: [0.62, 0.74, 0.66], ahead: [0.44, 0.53, 0.475], thick: 15, mist: 3.4, air: [0.55, 0.62, 0.62], exposure: 1.42, lights: 0.4, rays: [0.12, 0.14, 0.125], colour: 1.04, shadows: [0.84, 1, 1.02], brights: [0.98, 1, 0.98] }),
-  evening: wood(MOODS.evening, { side: 15, up: 24, beam: [26, 17.6, 9], dome: [0.36, 0.38, 0.38], even: [0.62, 0.68, 0.5], bounce: [0.86, 0.88, 0.5], photo: [1.2, 1.1, 1.0], cover: 0.03, cloudDark: [0.46, 0.42, 0.42], cloudLit: [1.3, 0.85, 0.5], glare: [2.6, 1.6, 0.75], hazeFlat: [0.3, 0.235, 0.13], flat: 0.66, hazeGlow: [0.95, 0.54, 0.2], thick: 4, mist: 2.2, exposure: 1.2, lights: 0.1, rays: [0.75, 0.45, 0.19], colour: 1.04, shadows: [0.93, 0.99, 0.97], brights: [1.08, 1, 0.84] }),
-  dusk: wood(MOODS.dusk, { side: 12, up: 34, photo: [0.42, 0.38, 0.48], dome: [0.1, 0.13, 0.21], even: [0.19, 0.24, 0.34], bounce: [0.22, 0.28, 0.34], thick: 12, hazeFlat: [0.13, 0.18, 0.25], flat: 0.8, hazeGlow: [0.09, 0.08, 0.1], ahead: [0.085, 0.08, 0.1], exposure: 2.05, lights: 0.85, colour: 0.96 }),
+  rain: wood(MOODS.rain, { side: 9, up: 40, beam: [3.5, 4.1, 3.9], dome: [0.05, 0.06, 0.06], even: [0.56, 0.7, 0.62], bounce: [0.5, 0.62, 0.42], photo: [0.9, 1, 1], cloudDark: [0.42, 0.47, 0.48], cloudLit: [0.95, 1.03, 1.02], hazeFlat: [0.4, 0.49, 0.455], hazeGlow: [0.62, 0.74, 0.66], ahead: [0.3, 0.36, 0.325], thick: 8, mist: 3.4, air: [0.55, 0.62, 0.62], exposure: 1.42, lights: 0.4, rays: [0.12, 0.14, 0.125], colour: 1.04, shadows: [0.84, 1, 1.02], brights: [0.98, 1, 0.98] }),
+  evening: wood(MOODS.evening, { side: 15, up: 24, beam: [19, 13, 6.8], dome: [0.36, 0.38, 0.38], even: [0.62, 0.68, 0.5], bounce: [0.86, 0.88, 0.5], photo: [1.2, 1.1, 1.0], cover: 0.03, cloudDark: [0.46, 0.42, 0.42], cloudLit: [1.3, 0.85, 0.5], glare: [2.6, 1.6, 0.75], hazeFlat: [0.3, 0.235, 0.13], flat: 0.66, hazeGlow: [0.95, 0.54, 0.2], thick: 4, mist: 2.2, exposure: 1.2, lights: 0.1, rays: [0.75, 0.45, 0.19], colour: 1.04, shadows: [0.93, 0.99, 0.97], brights: [1.08, 1, 0.84] }),
+  dusk: wood(MOODS.dusk, { side: 12, up: 34, photo: [0.42, 0.38, 0.48], dome: [0.1, 0.13, 0.21], even: [0.19, 0.24, 0.34], bounce: [0.22, 0.28, 0.34], thick: 7.5, hazeFlat: [0.13, 0.18, 0.25], flat: 0.8, hazeGlow: [0.09, 0.08, 0.1], ahead: [0.085, 0.08, 0.1], exposure: 2.05, lights: 0.85, colour: 0.96 }),
   // The moon stands ahead: a silver edge on every leaf and trunk, blue mist that shines behind them, and warm lamps in between.
-  night: wood(MOODS.night, { side: 12, up: 34, beam: [2.7, 3.7, 5], dome: [0.05, 0.068, 0.1], even: [0.145, 0.198, 0.265], bounce: [0.17, 0.225, 0.285], photo: [0.09, 0.115, 0.165], glare: [0.3, 0.38, 0.5], hazeFlat: [0.052, 0.08, 0.115], hazeGlow: [0.115, 0.165, 0.225], ahead: [0.055, 0.083, 0.115], thick: 12, mist: 3, exposure: 2.45, rays: [0.1, 0.145, 0.21], colour: 0.98, shadows: [0.84, 0.99, 1.1], brights: [1.03, 1, 0.95] }),
-  nightRain: wood(MOODS.nightRain, { moon: 1, side: 9, up: 36, photo: [0.03, 0.042, 0.06], cloudDark: [0.026, 0.036, 0.05], cloudLit: [0.066, 0.09, 0.12], beam: [1.3, 1.8, 2.35], even: [0.185, 0.25, 0.325], bounce: [0.17, 0.225, 0.28], hazeFlat: [0.066, 0.098, 0.132], hazeGlow: [0.075, 0.105, 0.14], ahead: [0.042, 0.063, 0.087], thick: 14, exposure: 2.65, colour: 0.98, shadows: [0.84, 0.99, 1.1] }),
+  night: wood(MOODS.night, { side: 12, up: 34, beam: [2.7, 3.7, 5], dome: [0.05, 0.068, 0.1], even: [0.145, 0.198, 0.265], bounce: [0.17, 0.225, 0.285], photo: [0.09, 0.115, 0.165], glare: [0.3, 0.38, 0.5], hazeFlat: [0.052, 0.08, 0.115], hazeGlow: [0.115, 0.165, 0.225], ahead: [0.045, 0.068, 0.094], thick: 7.5, mist: 3, exposure: 2.45, rays: [0.1, 0.145, 0.21], colour: 0.98, shadows: [0.84, 0.99, 1.1], brights: [1.03, 1, 0.95] }),
+  nightRain: wood(MOODS.nightRain, { moon: 1, side: 9, up: 36, photo: [0.03, 0.042, 0.06], cloudDark: [0.026, 0.036, 0.05], cloudLit: [0.066, 0.09, 0.12], beam: [1.3, 1.8, 2.35], even: [0.185, 0.25, 0.325], bounce: [0.17, 0.225, 0.28], hazeFlat: [0.066, 0.098, 0.132], hazeGlow: [0.075, 0.105, 0.14], ahead: [0.034, 0.05, 0.07], thick: 8.5, exposure: 2.65, colour: 0.98, shadows: [0.84, 0.99, 1.1] }),
 };
 
 /** What comes after what, and for how many seconds it stays. */

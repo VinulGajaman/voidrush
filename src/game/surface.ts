@@ -25,6 +25,8 @@ export const shared = {
   /** 1 while the eyes are inside the car: daylight then comes in softly through all its windows. */
   cab: uniform(0),
   /** Where the floating origin stands, so that patterns of any size run on when it jumps. */
+  /** How much finer the pictures on the surfaces are read: a small picture is put together from several, and each may see more than its own size allows. */
+  lod: uniform(-0.2),
   origin: uniform(0),
   now: uniform(new Matrix4()), before: uniform(new Matrix4()),
   viewNow: uniform(new Matrix4()), viewBefore: uniform(new Matrix4()),
@@ -64,6 +66,10 @@ const inFirstPass = (builder: N) => builder.renderer.getMRT() !== null;
 /** A normal material that skips its lighting in the first pass, where only depth, direction, roughness and motion are kept. */
 export class Surface extends MeshStandardNodeMaterial {
   setupLighting(builder: N): N { return inFirstPass(builder) ? vec3(0) : super.setupLighting(builder); }
+}
+/** Leaves, needles, ferns: a thousand small crooked faces, never one flat one. A low sun ahead must not turn them into white mirrors, as it would with a smooth surface. */
+export class Foliage extends Surface {
+  setupSpecular() { const { specularColor, specularColorBlended, specularF90 } = T3; specularColor.assign(vec3(0.028)); specularColorBlended.assign(vec3(0.028)); specularF90.assign(0.16); }
 }
 export class SkinSurface extends MeshPhysicalNodeMaterial {
   setupLighting(builder: N): N { return inFirstPass(builder) ? vec3(0) : super.setupLighting(builder); }

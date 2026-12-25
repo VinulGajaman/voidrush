@@ -1,5 +1,5 @@
 import { quads } from '../game/quads';
-import { DynamicDrawUsage, InstancedBufferAttribute, Mesh, MeshBasicNodeMaterial, AdditiveBlending, type Object3D, type Vector3 } from 'three/webgpu';
+import { InstancedBufferAttribute, Mesh, MeshBasicNodeMaterial, AdditiveBlending, type Object3D, type Vector3 } from 'three/webgpu';
 import { T3, noise, shared, stillVelocity, type N } from '../game/surface';
 import { now, sky } from '../game/weather';
 import { roadLight } from './light';
@@ -14,7 +14,7 @@ class Swarm {
   private from: InstancedBufferAttribute; private way: InstancedBufferAttribute; private more: InstancedBufferAttribute; private next = 0; readonly mesh: Mesh;
   constructor(parent: Object3D, private many: number, material: (from: N, way: N, more: N) => MeshBasicNodeMaterial, order: number) {
     const g = quads();
-    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(many * 4), 4); a.setUsage(DynamicDrawUsage); g.setAttribute(name, a); return a; };
+    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(many * 4), 4); g.setAttribute(name, a); return a; };
     this.from = make('start'); this.way = make('speed'); this.more = make('kind'); for (let i = 0; i < many; i++) this.from.setW(i, -99);
     g.instanceCount = many; this.mesh = new Mesh(g, material(attribute('start', 'vec4'), attribute('speed', 'vec4'), attribute('kind', 'vec4'))); this.mesh.frustumCulled = false; this.mesh.renderOrder = order; parent.add(this.mesh);
   }

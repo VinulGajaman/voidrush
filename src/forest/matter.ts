@@ -1,13 +1,13 @@
 import { DoubleSide } from 'three/webgpu';
 import { echoed } from '../game/echo';
 import { lampHere } from '../game/lamps';
-import { Surface, T3, grey, noise, shared, stillVelocity, type N, grain } from '../game/surface';
+import { Foliage, Surface, T3, grey, noise, shared, stillVelocity, type N, grain } from '../game/surface';
 import { rainSlope, ringSlope, slideWake } from '../game/water';
 import { now, sky } from '../game/weather';
 import { LAYERS, type ForestArt, type Stack } from './art';
 const { abs, attribute, cameraViewMatrix, dot, float, mix, normalLocal, normalize, positionGeometry, positionLocal, positionWorld, pow, saturate, sin, smoothstep, step, texture, uv, varying, vec2, vec3 } = T3;
 
-const get = (s: Stack, layer: number | N, at: N) => ({ color: texture(s.color, at).depth(layer), detail: texture(s.detail, at).depth(layer) });
+const get = (s: Stack, layer: number | N, at: N) => ({ color: texture(s.color, at).depth(layer).bias(shared.lod), detail: texture(s.detail, at).depth(layer).bias(shared.lod) });
 /** A place in the forest that does not jump with the origin. */
 const still = (): N => vec3(positionWorld.x, positionWorld.y, positionWorld.z.sub(shared.origin));
 /** Turns a bump given along two directions into a direction for the light. */
@@ -51,7 +51,7 @@ export function groundMatter(art: ForestArt) {
   const rockColor = mix(dark, mossy, cushion.mul(0.92)), c = mix(mix(green, mix(mix(earth, dirt, track), paste, mire), trail), rockColor, rocky);
   // Rain stands in the hollows of the trail.
   const pool = smoothstep(0.7, 0.78, mid.x.mul(0.7).add(wide.x.mul(0.3)).add(now.soak.mul(0.1)).sub(mud.detail.b.sub(0.7).mul(0.12))).mul(trail).mul(now.soak).max(smoothstep(0.42, 0.55, saturate(look.x.sub(1)).add(noise(flat.div(4.1)).level(2).y.sub(0.5).mul(0.42)).add(fine.y.sub(0.5).mul(0.06)).sub(mud.detail.b.sub(0.7).mul(0.1)))).mul(rocky.oneMinus()), brink = smoothstep(0.2, 0.46, look.x.sub(1)).mul(rocky.oneMinus()), wave = slideWake(vec2(positionWorld.x, positionWorld.z));
-  m.colorNode = mix(mix(c.mul(mix(1, 0.55, damp.max(brink).mul(mire.mul(0.7).oneMinus()))), mix(vec3(0.03, 0.022, 0.014), vec3(0.075, 0.047, 0.025), mire), pool.mul(0.85)), vec3(0.42, 0.39, 0.33), wave.z.mul(pool).mul(0.7));
+  m.colorNode = mix(mix(c.mul(mix(1, 0.55, damp.max(brink).mul(mire.mul(0.7).oneMinus()))), mix(vec3(0.062, 0.049, 0.032), vec3(0.085, 0.055, 0.03), mire), pool.mul(0.72)), vec3(0.42, 0.39, 0.33), wave.z.mul(pool).mul(0.7));
   m.roughnessNode = mix(wet(mix(mix(0.93, mud.detail.a, trail), mix(stone.detail.a, f(0.97), cushion), rocky), damp.max(brink.mul(0.45))).mul(mix(1, mix(1.1, 0.5, slick), mire)), mix(mix(0.05, 0.16, mire).add(sky.rain.mul(0.2)), 0.6, wave.z), pool);
   m.metalnessNode = f(0);
   m.aoNode = look.w.mul(mix(mix(moss.detail.b, mud.detail.b, trail), stone.detail.b, rocky).mul(0.7).add(0.3));
@@ -59,9 +59,9 @@ export function groundMatter(art: ForestArt) {
   // The water shows the wood that stands around it, as the last picture had it. Where that did not reach, it shows the pale mist behind the trees.
   const seen = positionWorld.sub(shared.eye).normalize(), up2 = normalize(vec3(ripple.x.mul(0.55), 1, ripple.y.mul(-0.55))), back = T3.reflect(seen, up2), way = normalize(vec3(back.x, back.y.max(0.02), back.z)), wood = echoed(way), toward = pow(saturate(dot(normalize(seen.xz), normalize(now.sun.xz))), 7);
   const mirror = pow(saturate(dot(seen.negate(), up2)).oneMinus(), 4).mul(0.95).add(0.05).mul(pool).mul(wave.z.oneMinus()).mul(mire.mul(0.45).oneMinus());
-  m.aoNode = mix((m.aoNode as N).mul(mix(1, mix(0.3, 0.5, clod.w), mire)), 0.12, pool);
+  m.aoNode = mix((m.aoNode as N).mul(mix(1, mix(0.3, 0.5, clod.w), mire)), 0.42, pool);
   m.normalNode = rocky.greaterThan(0.5).select(turn(n, rt, rb, stone.detail.xy.mul(2).sub(1).mul(cushion.mul(0.55).oneMinus()).add(soft.zw.sub(0.5).mul(cushion).mul(0.9)), 1.25), turn(n, vec3(1, 0, 0), vec3(0, 0, -1), mix(soilN.mul(mix(1, 0.7, mire)).add(furrow.zw.sub(0.5).mul(vec2(2.2, 0.4)).add(clod.zw.sub(0.5).mul(1.3)).mul(mire)), ripple, pool), 1));
-  m.emissiveNode = (m.colorNode as N).mul(lampHere()).add(mix(sky.hazeFlat.mul(sky.flat).add(sky.ahead.mul(toward)).mul(0.45), wood.rgb, wood.a).mul(mirror));
+  m.emissiveNode = (m.colorNode as N).mul(lampHere()).add(mix(sky.hazeFlat.mul(sky.flat).add(sky.ahead.mul(toward)).mul(0.45), wood.rgb.max(sky.hazeFlat.mul(0.12)), wood.a).mul(mirror));
   m.mrtNode = stillVelocity();
   return m;
 }
@@ -70,7 +70,7 @@ const f = (v: number): N => float(v);
 /** Bark of standing and lying trees, with moss on whatever looks up. `alone`: a log and not a tree, so all of it can be overgrown. */
 export function barkMatter(art: ForestArt, alone = false, keep: N = null) {
   const m = new Surface(), look = attribute('look', 'vec4'), p = still(), n = varying(T3.modelWorldMatrix.transformDirection(normalLocal)).normalize(), kind = varying(look.w), at = uv();
-  const old = texture(art.ground.color, at.mul(vec2(1, -1))).depth(kind.greaterThan(0.5).select(LAYERS.mossBark, LAYERS.bark)), d = texture(art.ground.detail, at.mul(vec2(1, -1))).depth(kind.greaterThan(0.5).select(LAYERS.mossBark, LAYERS.bark));
+  const old = texture(art.ground.color, at.mul(vec2(1, -1))).depth(kind.greaterThan(0.5).select(LAYERS.mossBark, LAYERS.bark)).bias(shared.lod), d = texture(art.ground.detail, at.mul(vec2(1, -1))).depth(kind.greaterThan(0.5).select(LAYERS.mossBark, LAYERS.bark)).bias(shared.lod);
   const high = varying(alone ? f(0) : positionGeometry.y), patch = noise(vec2(p.x.add(p.z).div(5), p.y.div(3.3))), small = noise(vec2(p.x.sub(p.z).div(1.1), p.y.div(0.9)));
   // Moss climbs from the foot, sits on limbs, and covers the old maples almost wholly.
   const some = n.y.mul(1.05).add(patch.x.sub(0.5).mul(1.1)).add(small.y.sub(0.5).mul(0.55)).add(smoothstep(3.2, 0, high).mul(alone ? 0.15 : 0.5)).add(kind.mul(alone ? 0.1 : 0.45)).sub(d.b.oneMinus().mul(0.7)), moss = smoothstep(0.22, 0.6, some);
@@ -88,40 +88,42 @@ export function barkMatter(art: ForestArt, alone = false, keep: N = null) {
  * Leaves: thin, so the sun shines through them. Whatever of a leaf turns away from the light still gets half of it.
  * `keep` decides dot by dot whether this copy is drawn at this distance.
  */
-function leafy(m: Surface, color: N, shape: N, detail: N, look: N, keep: N, bump: number, thin: N = f(0.28)) {
+function leafy(m: Surface, color: N, shape: N, detail: N, look: N, keep: N, plain: N, bump: number, thin: N = f(0.28)) {
   const n = varying(normalLocal).normalize(), t = normalize(vec3(n.z, 0.0001, n.x.negate())), b = normalize(t.cross(n)), bent = normalize(n.add(t.mul(detail.x.mul(2).sub(1).mul(bump))).add(b.mul(detail.y.mul(2).sub(1).mul(bump))));
   const s = dot(bent, now.sun), lit = normalize(bent.sub(now.sun.mul(s.min(0).mul(1.55)))), eye = normalize(positionWorld.sub(shared.eye)), against = pow(saturate(dot(eye, now.sun)), 4);
   m.side = DoubleSide; m.normalNode = cameraViewMatrix.transformDirection(lit);
   // Seen against the sun they glow yellow and green.
   m.colorNode = mix(vec3(grey(color)), color, now.soak.mul(0.2).add(1.32)).max(vec3(0.002)).mul(mix(vec3(1), vec3(1.3, 1.55, 0.6), against.mul(s.min(0).negate().mul(0.8).add(0.35))))
     // Less light comes through a leaf than falls on it, and that light is greener.
-    .mul(mix(vec3(0.4, 0.52, 0.17), vec3(0.62, 0.72, 0.5), smoothstep(-0.25, 0.65, s))).mul(mix(1, 0.78, now.soak));
+    .mul(mix(vec3(0.4, 0.52, 0.17), vec3(0.54, 0.67, 0.33), smoothstep(-0.25, 0.65, s))).mul(mix(1, 0.78, now.soak));
   // Small copies of a cut-out picture lose their thin parts; a lower limit gives them back.
   const small = far.mul(0.012).min(thin); m.maskNode = shape.greaterThan(float(0.46).sub(small)).and(keep);
-  m.roughnessNode = mix(f(0.78), f(0.42), now.soak.mul(0.8)); m.metalnessNode = f(0); m.aoNode = varying(look.x).mul(detail.b);
+  // For a shadow the pictures need not be finer than the shadow's own dots.
+  m.maskShadowNode = plain.greaterThan(float(0.46).sub(small)).and(keep);
+  m.roughnessNode = mix(f(0.8), f(0.55), now.soak.mul(0.8)); m.metalnessNode = f(0); m.aoNode = varying(look.x).mul(detail.b);
   // Light comes through from the other side, too, so a leaf in the shade is never black.
   m.emissiveNode = (m.colorNode as N).mul(sky.even.mul(varying(look.x)).mul(0.3).add(sky.air.mul(0.02)).add(lampHere())); m.mrtNode = stillVelocity();
   return m;
 }
 /** Needles, leaves and beards of moss of the trees. */
 export function leafMatter(art: ForestArt, keep: N) {
-  const m = new Surface(), look = attribute('look', 'vec4'), at = uv(), c = texture(art.leaves.color, at).depth(0), d = texture(art.leaves.detail, at).depth(0), p = still(), some = varying(look.w), tone = noise(vec2(p.x, p.z).div(60)), shade = varying(look.x);
+  const m = new Foliage(), look = attribute('look', 'vec4'), at = uv(), c = texture(art.leaves.color, at).depth(0).bias(shared.lod), d = texture(art.leaves.detail, at).depth(0).bias(shared.lod), p = still(), some = varying(look.w), tone = noise(vec2(p.x, p.z).div(60)), shade = varying(look.x);
   const fir = step(at.y, 0.5), tint = mix(mix(vec3(0.92, 1.08, 0.74), vec3(1.3, 1.38, 0.74), some.mul(0.6).add(tone.z.mul(0.4))), mix(vec3(0.62, 0.8, 0.66), vec3(1.05, 1.15, 0.8), some.sub(0.5).mul(1.2).add(tone.x.mul(0.5))), fir);
   m.positionNode = blow(look.y, look.z, 1);
   // Between the leaves of a twig it is dark, and so one leaf stands out from the next. Their gaps stay open far away, where needles would get lost.
-  const deep = mix(d.z.mul(d.z).mul(0.8).add(0.2), f(1), fir);
-  return leafy(m, c.rgb.mul(tint).mul(shade.mul(0.62).add(0.38)).mul(deep), c.a, vec3(d.x, d.y, d.z.mul(0.5).add(0.5)), look, keep, 0.55, mix(f(0.13), f(0.28), fir));
+  const deep = mix(d.z.mul(d.z).mul(0.8).add(0.2), d.z.mul(0.55).add(0.45), fir);
+  return leafy(m, c.rgb.mul(tint).mul(shade.mul(0.62).add(0.38)).mul(deep), c.a, vec3(d.x, d.y, d.z.mul(0.5).add(0.5)), look, keep, texture(art.leaves.color, at).depth(0).a, 0.55, mix(f(0.13), f(0.28), fir));
 }
 /** Ferns, shrubs and grass on the ground. */
 export function plantMatter(art: ForestArt, keep: N) {
-  const m = new Surface(), look = attribute('look', 'vec4'), layer = varying(look.w.mul(255).add(0.5)).floor(), at = uv(), c = texture(art.things.color, at).depth(layer), d = texture(art.things.detail, at).depth(layer), p = still(), tone = noise(vec2(p.x, p.z).div(23));
+  const m = new Foliage(), look = attribute('look', 'vec4'), layer = varying(look.w.mul(255).add(0.5)).floor(), at = uv(), c = texture(art.things.color, at).depth(layer).bias(shared.lod), d = texture(art.things.detail, at).depth(layer).bias(shared.lod), p = still(), tone = noise(vec2(p.x, p.z).div(23));
   const tint = mix(vec3(1.05, 1.25, 0.9), vec3(1.75, 1.75, 1.1), tone.x.mul(0.6).add(tone.w.mul(0.4)));
   m.positionNode = blow(look.y.mul(0.5), look.z, 1);
-  return leafy(m, c.rgb.mul(tint).mul(varying(look.x).mul(0.75).add(0.25)), c.a, vec3(d.x, d.y, d.z), look, keep, 0.7);
+  return leafy(m, c.rgb.mul(tint).mul(varying(look.x).mul(0.75).add(0.25)), c.a, vec3(d.x, d.y, d.z), look, keep, texture(art.things.color, at).depth(layer).a, 0.7);
 }
 /** Scanned rocks, stumps and roots, with the moss they have on their pictures and some more. */
 export function thingMatter(art: ForestArt, keep: N, moves = false) {
-  const m = new Surface(), look = attribute('look', 'vec4'), layer = varying(look.w.mul(255).add(0.5)).floor(), at = uv(), c = texture(art.things.color, at).depth(layer), d = texture(art.things.detail, at).depth(layer), p = moves ? varying(positionGeometry).mul(1.3) : still(), own = varying(normalLocal).normalize(), n = moves ? varying(T3.modelWorldMatrix.transformDirection(normalLocal)).normalize() : own;
+  const m = new Surface(), look = attribute('look', 'vec4'), layer = varying(look.w.mul(255).add(0.5)).floor(), at = uv(), c = texture(art.things.color, at).depth(layer).bias(shared.lod), d = texture(art.things.detail, at).depth(layer).bias(shared.lod), p = moves ? varying(positionGeometry).mul(1.3) : still(), own = varying(normalLocal).normalize(), n = moves ? varying(T3.modelWorldMatrix.transformDirection(normalLocal)).normalize() : own;
   const spots = noise(vec2(p.x.add(p.y), p.z).div(2.3)), moss = smoothstep(0.35, 0.8, own.y.sub(moves ? 0.35 : 0).add(spots.x.sub(0.5).mul(1.1)).add(spots.w.sub(0.5).mul(0.5))), damp = now.soak.mul(0.7), t = normalize(vec3(n.z, 0.0001, n.x.negate())), b = normalize(t.cross(n));
   m.colorNode = mix(mix(vec3(grey(c.rgb)), c.rgb, 0.35).mul(vec3(0.7, 0.74, 0.66)), mix(vec3(0.05, 0.068, 0.014), vec3(0.125, 0.155, 0.03), spots.w), moss.mul(0.8)).mul(mix(1, 0.6, damp)); m.roughnessNode = wet(mix(d.a, f(0.96), moss), damp); m.metalnessNode = f(0); m.aoNode = varying(look.x).mul(d.b);
   m.normalNode = turn(n, t, b, d.xy.mul(2).sub(1).mul(moss.mul(0.5).oneMinus()), 0.9); m.maskNode = keep; m.emissiveNode = (m.colorNode as N).mul(lampHere()); m.mrtNode = stillVelocity();

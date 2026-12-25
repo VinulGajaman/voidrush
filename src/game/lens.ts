@@ -1,4 +1,4 @@
-import { AddEquation, CustomBlending, DoubleSide, DynamicDrawUsage, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NodeMaterial, OneFactor, OrthographicCamera, PlaneGeometry, Quaternion, RenderTarget, Scene, Vector3, type PerspectiveCamera, type WebGPURenderer } from 'three/webgpu';
+import { AddEquation, CustomBlending, DoubleSide, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NodeMaterial, OneFactor, OrthographicCamera, PlaneGeometry, Quaternion, RenderTarget, Scene, Vector3, type PerspectiveCamera, type WebGPURenderer } from 'three/webgpu';
 import { Drops, MOST, type Air } from './drops';
 import { settings } from './settings';
 import { T3, noise, type N } from './surface';
@@ -21,7 +21,7 @@ export class Lens {
   constructor() {
     const g = this.grid, quad = new PlaneGeometry(2, 2); g.setIndex(quad.index);
     for (const name of ['position', 'uv', 'normal']) g.setAttribute(name, quad.attributes[name]);
-    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(MOST * 4), 4); a.setUsage(DynamicDrawUsage); g.setAttribute(name, a); return a; };
+    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(MOST * 4), 4); g.setAttribute(name, a); return a; };
     this.where = make('dropAt'); this.what = make('dropKind'); g.instanceCount = 1;
     const at = attribute('dropAt', 'vec4'), kind = attribute('dropKind', 'vec4'), r = kind.x;
     // Each drop is drawn with its wet trail: round in front, thinner and thinner behind.

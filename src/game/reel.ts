@@ -4,7 +4,7 @@ import type { Bot } from '../sim/bot';
 import type { Controls } from './input';
 import type { Picture } from './picture';
 
-const FPS = 60, WIDE = 2560, HIGH = 1440;
+const FPS = 60;
 type Keep = { keep(name: string, bytes: Uint8Array): Promise<void> };
 
 /**
@@ -16,7 +16,9 @@ export async function reel(game: Game, renderer: WebGPURenderer, look: Picture, 
   const shell = window.shell as unknown as Keep, device = (renderer.backend as unknown as { device: GPUDevice }).device, canvas = renderer.domElement, done: unknown[] = [];
   // Drawn larger than it is kept: that makes thin lines clean.
   const small = new OffscreenCanvas(1920, 1080).getContext('2d', { alpha: false })!; small.imageSmoothingQuality = 'high';
-  renderer.setPixelRatio(1); renderer.setSize(WIDE, HIGH, false); look.setScale(1); game.camera.aspect = WIDE / HIGH;
+  // &wide=1920&scale=0.85: exactly what a player sees.
+  const WIDE = Number(query.get('wide') ?? 2560), HIGH = (WIDE * 9) / 16;
+  renderer.setPixelRatio(1); renderer.setSize(WIDE, HIGH, false); look.setScale(Number(query.get('scale') ?? 1)); game.camera.aspect = WIDE / HIGH;
   // The arrows of the flight are for players, not for a film.
   const { guide } = game.world as unknown as { guide: { update(): void; reset(): void } }; guide.reset(); guide.update = () => {};
   for (const line of query.get('reel')!.split('|')) {
@@ -33,6 +35,8 @@ export async function reel(game: Game, renderer: WebGPURenderer, look: Picture, 
       game.frame((n < 0 ? 1 : pace) / FPS, controls);
       if (n < 0 && !begun()) { if (game.runner.s < start - 6) continue; if (start !== start && warm++ % 6) continue; }
       else n++;
+      // &blink=1: the size of the picture changes all the time, which nobody may notice.
+      if (query.has('blink') && n > 0 && n % 5 === 0) look.setScale(n % 2 ? 0.75 : 0.85);
       look.lens.update(WIDE / HIGH); game.reflect((n < 0 ? 1 : pace) / FPS); look.render((n < 0 ? 1 : pace) / FPS, game.head.rush, game.jumped, game.slow, game.seat.filmed);
       if (n >= 0) {
         small.drawImage(canvas, 0, 0, 1920, 1080);

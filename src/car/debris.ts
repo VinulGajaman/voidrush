@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector3, type Object3D } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import { layer } from '../game/layers';
 import { Surface, T3, noise, stillVelocity } from '../game/surface';
 import { sky } from '../game/weather';
@@ -32,7 +32,7 @@ export class Debris {
     const tone = mix(vec3(0.05, 0.05, 0.052), mix(tint.xyz.mul(worn.z.mul(0.35).add(0.7)), vec3(0.13, 0.13, 0.128), scar), out); paint.colorNode = tone; paint.roughnessNode = mix(float(0.7), mix(float(0.24), 0.5, scar), out); paint.metalnessNode = mix(float(0.4), scar.mul(0.7), out);
     paint.emissiveNode = tone.mul(roadLight(positionWorld, normalWorld).add(sky.air.mul(0.04))); (paint as any).envNode = surrounded();
     const shapes = [sheet(5, 4, 0.5, 0.16, 1), sheet(18, 6, 0.7, 0.05, 2), sheet(2, 2, 0.5, 0.7, 3)];
-    this.meshes = shapes.map((g, i) => { const o = new InstancedMesh(g, paint, MANY[i]); o.instanceMatrix.setUsage(DynamicDrawUsage); g.setAttribute('tint', new InstancedBufferAttribute(new Float32Array(MANY[i] * 4), 4)); o.frustumCulled = false; o.castShadow = o.receiveShadow = true; o.count = 0; layer(o, 'small'); parent.add(o); return o; });
+    this.meshes = shapes.map((g, i) => { const o = new InstancedMesh(g, paint, MANY[i]); g.setAttribute('tint', new InstancedBufferAttribute(new Float32Array(MANY[i] * 4), 4)); o.frustumCulled = false; o.castShadow = o.receiveShadow = true; o.count = 0; layer(o, 'small'); parent.add(o); return o; });
     this.tints = shapes.map((g) => g.attributes.tint as InstancedBufferAttribute);
     this.parts = MANY.map((n, kind) => Array.from({ length: n }, () => ({ on: false, kind, p: new Vector3(), v: new Vector3(), w: new Vector3(), q: new Quaternion(), size: new Vector3(), flat: 0, still: 0, sounds: 0 })));
   }
@@ -80,7 +80,7 @@ const SPOTS = 700;
 export class Marks {
   private mesh: Mesh; private at: BufferAttribute; private dark: BufferAttribute; private next = 0; private last = new Map<object, { x: number; z: number; d: number }>();
   constructor(parent: Object3D) {
-    const g = new BufferGeometry(), index: number[] = [], side = new Float32Array(SPOTS * 8); this.at = new BufferAttribute(new Float32Array(SPOTS * 12), 3); this.dark = new BufferAttribute(new Float32Array(SPOTS * 4), 1); this.at.setUsage(DynamicDrawUsage); this.dark.setUsage(DynamicDrawUsage);
+    const g = new BufferGeometry(), index: number[] = [], side = new Float32Array(SPOTS * 8); this.at = new BufferAttribute(new Float32Array(SPOTS * 12), 3); this.dark = new BufferAttribute(new Float32Array(SPOTS * 4), 1);
     for (let i = 0; i < SPOTS; i++) { const o = i * 4; index.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); side.set([0, 0, 1, 0, 0, 1, 1, 1], i * 8); }
     g.setAttribute('position', this.at); g.setAttribute('dark', this.dark); g.setAttribute('uv', new BufferAttribute(side, 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(SPOTS * 12).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(index);
     const mat = new Surface({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, side: DoubleSide }), x = uv().x, grain = noise(vec2(positionWorld.x.mul(2.1), positionWorld.z.mul(0.35)));

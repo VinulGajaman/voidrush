@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, Scene, Vector3, BoxGeometry,
+  BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, Scene, Vector3, BoxGeometry,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Course } from '../sim/course';
@@ -56,7 +56,7 @@ export class City {
     for (const m of [this.street, this.beach, this.sea]) { m.receiveShadow = m !== this.sea; m.frustumCulled = false; scene.add(m); }
     this.cars = new InstancedMesh(carGeometry(), carMaterial(), CARS);
     this.trees = new InstancedMesh(treeGeometry(), treeMaterial(), TREES);
-    for (const m of [this.cars, this.trees]) { m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.receiveShadow = true; scene.add(m); }
+    for (const m of [this.cars, this.trees]) { m.frustumCulled = false; m.receiveShadow = true; scene.add(m); }
     const paint = [0xb9bcbe, 0x20262c, 0x8a2a1c, 0xd9dad8, 0x2c4a5c, 0x6d6f70, 0xcfa53a];
     for (let i = 0; i < CARS; i++) this.cars.setColorAt(i, new Color(paint[Math.floor(hash(i * 3.3) * paint.length)]));
     // What is near is drawn first, so that the card can skip whatever it hides.

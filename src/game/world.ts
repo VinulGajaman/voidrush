@@ -1,5 +1,5 @@
 import {
-  CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3,
+  CylinderGeometry, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3,
   BufferAttribute, Group, type BufferGeometry, type Material, type PerspectiveCamera, type Scene, type WebGPURenderer,
 } from 'three/webgpu';
 import { Echo } from './echo';
@@ -122,7 +122,7 @@ export class World {
   }
 
   private many(m: InstancedMesh) {
-    m.instanceMatrix.setUsage(DynamicDrawUsage);
+
     m.castShadow = m.receiveShadow = true;
     m.count = 0;
     layer(m, 'small');

@@ -1,6 +1,6 @@
 import { quads } from './quads';
 import {
-  BufferAttribute, BufferGeometry, CatmullRomCurve3, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial,
+  BufferAttribute, BufferGeometry, CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial,
   PlaneGeometry, TubeGeometry, Vector3, Vector4, type Scene,
 } from 'three/webgpu';
 import type { Course } from '../sim/course';
@@ -48,7 +48,7 @@ export class Areas {
     const g = new InstancedBufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.4, 0, 0.6, -0.3, 0, 0.05, 0.6, 0]), 3));
     g.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
-    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(SHARDS * 4), 4); a.setUsage(DynamicDrawUsage); g.setAttribute(name, a); return a; };
+    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(SHARDS * 4), 4); g.setAttribute(name, a); return a; };
     this.from = make('start'); this.speed = make('speed');
     for (let i = 0; i < SHARDS; i++) this.from.setW(i, -99);
     g.instanceCount = SHARDS;

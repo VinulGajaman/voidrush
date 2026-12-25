@@ -1,7 +1,7 @@
 // @ts-expect-error The game itself never uses node, so its types are not installed.
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Adapt, Beat, STEPS, budgetOf } from '../src/game/adapt';
+import { Adapt, Beat, STEPS, budgetOf, CLEAR, slowestOf } from '../src/game/adapt';
 import { INNER, OUT, dress } from '../src/game/dressing';
 import places from '../src/game/sounds.json';
 import { mudness, wetness } from '../src/game/water';
@@ -92,6 +92,17 @@ describe('sharpness that follows the speed of the PC', () => {
     const a = new Adapt(); expect(run(a, () => 30, 0.6)).toBe(1); expect(a.scale).toBe(STEPS[0]);
     const b = new Adapt(); expect(run(b, () => 14.5, 0.6)).toBe(1); expect(b.scale).toBe(0.85);
     expect(new Adapt(2).scale).toBe(STEPS[2]); expect(new Adapt(NaN).scale).toBe(STEPS[0]); expect(new Adapt(99).scale).toBe(1);
+  });
+  it('stays clear on a fast screen: it only becomes a blur when it would fall under 60 pictures a second', () => {
+    const a = new Adapt(5, 11.15); run(a, () => 13, 60); expect(a.scale).toBe(STEPS[CLEAR]);
+    const b = new Adapt(5, 11.15); run(b, () => 16, 60); expect(b.scale).toBe(STEPS[0]);
+    run(b, () => 9, 60); expect(b.index).toBeGreaterThanOrEqual(CLEAR);
+    // A card whose time really follows the size finds one step and stays there.
+    for (const full of [8, 12, 16, 20, 25]) { const c = new Adapt(5, 11.15), ms = () => full * (0.45 + 0.55 * c.scale ** 2); run(c, ms, 60); expect(run(c, ms, 120), String(full)).toBe(0); }
+  });
+  it('never lets a clear picture stumble: the limit fits the beat of every screen', () => {
+    for (const hz of [60, 75, 90, 100, 120, 144, 165, 170, 240]) { const beat = 1000 / hz, most = Math.max(budgetOf(beat), slowestOf(beat)); expect(1000 / (Math.ceil(most / beat - 1e-9) * beat), String(hz)).toBeGreaterThanOrEqual(55 - 1e-6); }
+    const a = new Adapt(5, budgetOf(10), slowestOf(10)); run(a, () => 12, 60); expect(a.scale).toBe(STEPS[0]);
   });
   it('gives every picture a whole number of beats of the screen, with a little room', () => {
     for (const hz of [60, 72, 75, 90, 100, 120, 144, 165, 180, 200, 240, 360]) {

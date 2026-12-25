@@ -1,5 +1,6 @@
+import { calm } from '../game/calm';
 import { power } from '../game/power';
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Quaternion, Vector3, type Material, type Object3D } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, type Material, type Object3D } from 'three/webgpu';
 import { W } from '../sim/pieces';
 import type { Course, Placed } from '../sim/course';
 import type { Box } from '../sim/types';
@@ -76,7 +77,7 @@ export class Growth {
   constructor(parent: Object3D, art: ForestArt) {
     const made = new Map<string, Material>(), once = (key: string, make: () => Material) => { let m = made.get(key); if (!m) made.set(key, (m = make())); return m; };
     const mesh = (shape: string, m: Material, max: number, shadow: 'large' | 'small' | 'body' | null) => {
-      const i = new InstancedMesh<BufferGeometry, Material>(typeof shape === 'string' ? art.shapes.get(shape)! : shape, m, max); i.instanceMatrix.setUsage(DynamicDrawUsage); i.count = 0; i.frustumCulled = false; i.receiveShadow = true; i.castShadow = !!shadow; if (shadow) layer(i, shadow); i.name = shape; parent.add(i);
+      const i = new InstancedMesh<BufferGeometry, Material>(typeof shape === 'string' ? art.shapes.get(shape)! : shape, m, max); i.count = 0; i.frustumCulled = false; i.receiveShadow = true; i.castShadow = !!shadow; if (shadow) layer(i, shadow); i.name = shape; parent.add(calm(i));
       // Only what is close enough to throw its shadow there is drawn into the shadow areas round the runner.
       if (shadow === 'large') { let all = 0; const o = i as unknown as { onBeforeShadow(...a: unknown[]): void; onAfterShadow(): void };
         o.onBeforeShadow = (_r, _o, _c, eye) => { all = i.count; const area = LAYER.shadows.indexOf((eye as { layers: { mask: number } }).layers.mask), n = area >= 0 && area < 2 ? (i.userData.casts as number[] | undefined)?.[area] : undefined; if (n !== undefined && all > 2) i.count = Math.min(all, Math.max(2, n)); };
@@ -305,7 +306,10 @@ export class Growth {
     for (const [name, kind] of this.kinds) {
       let n = 0, f = 0; const maxN = kind.near[0].instanceMatrix.count, maxF = kind.far[0]?.instanceMatrix.count ?? 0, a = kind.near[0].instanceMatrix.array as Float32Array, b = kind.far[0]?.instanceMatrix.array as Float32Array | undefined;
       // Far things come in three rings: what throws shadows round the runner, what does so a little further on, and the rest.
-      const tall = kind.far[0] ? (kind.far[0].geometry.boundingBox ?? (kind.far[0].geometry.computeBoundingBox(), kind.far[0].geometry.boundingBox!)).max.y * 1.35 : 0, long = tall * Math.min(9, Math.hypot(SUN.x, SUN.z) / Math.max(0.02, SUN.y)), rings = [long + 24, long + 66, Infinity], casts = [0, 0];
+      // A shadow is a line on the ground away from the sun: only where that line comes near does the thing count.
+      const box = kind.far[0] ? (kind.far[0].geometry.boundingBox ?? (kind.far[0].geometry.computeBoundingBox(), kind.far[0].geometry.boundingBox!)) : null, tall = (box?.max.y ?? 0) * 1.35, wide = box ? Math.max(box.max.x, box.max.z, -box.min.x, -box.min.z) * 1.35 : 0;
+      const flat = Math.hypot(SUN.x, SUN.z) || 1, long = tall * Math.min(9, flat / Math.max(0.02, SUN.y)), wx = -SUN.x / flat, ws = SUN.z / flat, casts = [0, 0], rings: [number[], number, number][][] = [[], [], []];
+      const ringOf = (dx: number, ds: number) => { const k = Math.max(0, Math.min(long, -(dx * wx + ds * ws))), d = Math.hypot(dx + wx * k, ds + ws * k) - wide; return d < 27 ? 0 : d < 92 ? 1 : 2; };
       // Nearest strips first: if a list is ever full, only what is furthest away is left out.
       for (const [k, plot] of this.plots) {
         const list = plot.kinds.get(name); if (!list) continue; const shift = originS - k * LONG;
@@ -314,15 +318,15 @@ export class Growth {
           if (d < kind.swap + kind.band + 3.6 && n < maxN) { for (let j = 0; j < 16; j++) a[n * 16 + j] = list.m[i * 8 + j]; a[n * 16 + 14] += shift; n++; }
         }
       }
-      if (b) for (let ring = 0, inner = 0; ring < 3; inner = rings[ring++]) {
+      if (b) {
         for (const [k, plot] of this.plots) {
           const list = plot.kinds.get(name); if (!list) continue; const shift = originS - k * LONG;
-          for (let i = 0; i < list.at.length && f < maxF; i += 2) {
-            const ds = list.at[i + 1] - s, dx = list.at[i] - x, d = Math.hypot(ds, dx); if (d < inner || d >= rings[ring] || d <= kind.swap - kind.band - 3.6 || d > kind.end + 6 || (d > kind.back && ds * vs + dx * vx < d * 0.46 - 6)) continue;
-            for (let j = 0; j < 16; j++) b[f * 16 + j] = list.m[i * 8 + j]; b[f * 16 + 14] += shift; f++;
+          for (let i = 0; i < list.at.length; i += 2) {
+            const ds = list.at[i + 1] - s, dx = list.at[i] - x, d = Math.hypot(ds, dx); if (d <= kind.swap - kind.band - 3.6 || d > kind.end + 6 || (d > kind.back && ds * vs + dx * vx < d * 0.46 - 6)) continue;
+            rings[ringOf(dx, ds)].push([list.m, i * 8, shift]);
           }
         }
-        if (ring < 2) casts[ring] = f;
+        for (let ring = 0; ring < 3; ring++) { for (const [m, at, shift] of rings[ring]) { if (f >= maxF) break; for (let j = 0; j < 16; j++) b[f * 16 + j] = m[at + j]; b[f * 16 + 14] += shift; f++; } if (ring < 2) casts[ring] = f; }
       }
       for (const m of kind.far) m.userData.casts = casts;
       for (let j = 1; j < kind.near.length; j++) (kind.near[j].instanceMatrix.array as Float32Array).set(a.subarray(0, n * 16)); for (let j = 1; j < kind.far.length; j++) (kind.far[j].instanceMatrix.array as Float32Array).set(b!.subarray(0, f * 16));

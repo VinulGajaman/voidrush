@@ -1,6 +1,6 @@
 import { quads } from './quads';
 import type { Moto } from '../bike/moto';
-import { DynamicDrawUsage, InstancedBufferAttribute, Mesh, MeshBasicNodeMaterial, Vector4, type Scene } from 'three/webgpu';
+import { InstancedBufferAttribute, Mesh, MeshBasicNodeMaterial, Vector4, type Scene } from 'three/webgpu';
 import type { Runner } from '../sim/runner';
 import type { SimEvent } from '../sim/types';
 import { T3, noise, noiseTexture, shared, type N } from './surface';
@@ -119,7 +119,7 @@ export class Water {
 
   constructor(scene: Scene) {
     const g = quads();
-    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(DROPS * 4), 4); a.setUsage(DynamicDrawUsage); g.setAttribute(name, a); return a; };
+    const make = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(DROPS * 4), 4); g.setAttribute(name, a); return a; };
     this.from = make('start'); this.speed = make('speed');
     for (let i = 0; i < DROPS; i++) this.from.setW(i, -99);
     g.instanceCount = DROPS;
@@ -136,7 +136,7 @@ export class Water {
     // A sheet of water tears into threads and beads while it flies.
     // Water is clear: of the sheet one sees the torn edges and the points where it glitters.
     const loose = foamy.mul(0.13), rags = smoothstep(shade.mul(0.3).add(0.44).sub(loose), shade.mul(0.3).add(0.56).add(loose), tear.x.mul(0.5).add(tear.w.mul(0.3)).add(fine.w.mul(0.25)));
-    m.opacityNode = mix(smoothstep(1, 0.55, round).mul(smoothstep(1, 0.6, shade)).mul(mix(0.8, 1, mud)), smoothstep(1, 0.3, round).mul(rags).mul(smoothstep(1, 0.45, shade)).mul(smoothstep(0, 0.06, shade)).mul(mix(mix(glint.mul(0.6).add(0.2), mix(0.16, 0.62, tear.y), foamy), 0.92, mud)), torn);
+    m.opacityNode = mix(smoothstep(1, 0.55, round).mul(smoothstep(1, 0.6, shade)).mul(mix(0.8, 1, mud)), smoothstep(1, 0.3, round).mul(rags).mul(smoothstep(1, 0.45, shade)).mul(smoothstep(0, 0.06, shade)).mul(mix(mix(glint.mul(0.6).add(0.2), mix(0.16, 0.62, tear.y), foamy), 0.92, mud)), torn).mul(smoothstep(0.45, 1.1, T3.positionWorld.distance(shared.eye)));
     // Drops have a speed of their own: without it the blur of the ride would wipe them away.
     m.mrtNode = T3.mrt({ velocity: Fn(() => { const p = T3.vec4(T3.positionWorld, 1), q = T3.vec4(T3.positionWorld.sub(gone), 1), a = shared.now.mul(p), b = shared.before.mul(q); return vec3(a.xy.div(a.w).sub(b.xy.div(b.w)), shared.viewNow.mul(p).z.sub(shared.viewBefore.mul(q).z)); })() });
     const mesh = new Mesh(g, m);

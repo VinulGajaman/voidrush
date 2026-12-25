@@ -1,5 +1,5 @@
 import { COLUMN, LOW } from './column';
-import { Vector4, AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Object3D, MeshBasicNodeMaterial, PlaneGeometry, Quaternion, Vector2, Vector3, type BufferGeometry, type Material, type Scene } from 'three/webgpu';
+import { Vector4, AdditiveBlending, Color, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Object3D, MeshBasicNodeMaterial, PlaneGeometry, Quaternion, Vector2, Vector3, type BufferGeometry, type Material, type Scene } from 'three/webgpu';
 import { meshesOf, type Art } from '../game/assets';
 import { clearGlass, dust, Glass } from '../game/glass';
 import { layer } from '../game/layers';
@@ -69,7 +69,7 @@ export class Show {
       if (kind === 'security') looks.tint = new Color('#0b0d10'); if (kind === 'truck') looks.tint = [new Color('#c9c8c2'), new Color('#7d2a18'), new Color('#2f4a5c'), new Color('#b8b29f')][i];
       mesh.name = kind; mesh.userData.looks = looks; mesh.userData.bend = new Vector4(0, 0, 0, 1 + this.pool.length); mesh.castShadow = mesh.receiveShadow = true; layer(mesh, 'small'); mesh.visible = false; this.stage.add(mesh); this.pool.push({ mesh, looks, kind });
     }
-    const many = (g: BufferGeometry, m: Material, n: number) => { const i = new InstancedMesh(g, m, n); i.instanceMatrix.setUsage(DynamicDrawUsage); i.castShadow = i.receiveShadow = true; i.frustumCulled = false; i.count = 0; layer(i, 'small'); this.stage.add(i); return i; };
+    const many = (g: BufferGeometry, m: Material, n: number) => { const i = new InstancedMesh(g, m, n); i.castShadow = i.receiveShadow = true; i.frustumCulled = false; i.count = 0; layer(i, 'small'); this.stage.add(i); return i; };
     const V2 = (l: number[][]) => l.map(([a, b]) => new Vector2(a, b));
     this.barrels = many(new LatheGeometry(V2([[0, -0.475], [0.3, -0.475], [0.3, -0.4], [0.26, -0.38], [0.245, -0.1], [0.255, -0.09], [0.24, 0.16], [0.25, 0.17], [0.225, 0.42], [0.2, 0.475], [0, 0.475]]), 18), barrelMaterial(), 48);
     const wall = new LatheGeometry(V2([[0, -0.475], [0.424, -0.475], [0.424, -0.38], [0.2, -0.1], [0.14, 0.475], [0, 0.475]]), 4).rotateY(PI / 4); this.blocks = many(wall.toNonIndexed(), blockMaterial(), 40); this.blocks.geometry.computeVertexNormals();

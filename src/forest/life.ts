@@ -1,5 +1,5 @@
 import { quads } from '../game/quads';
-import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, Quaternion, Vector3 } from 'three/webgpu';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, Quaternion, Vector3 } from 'three/webgpu';
 import type { Course } from '../sim/course';
 import type { View } from '../game/camera';
 import { Surface, T3, noise, shared, stillVelocity, type N } from '../game/surface';
@@ -19,10 +19,10 @@ export class Life {
   onCall: (pan: number, near: number) => void = () => {};
 
   constructor(parent: Group) {
-    const g = bird(); this.flap = new InstancedBufferAttribute(new Float32Array(BIRDS * 2), 2); this.flap.setUsage(DynamicDrawUsage); g.setAttribute('flap', this.flap);
+    const g = bird(); this.flap = new InstancedBufferAttribute(new Float32Array(BIRDS * 2), 2); g.setAttribute('flap', this.flap);
     const m = new Surface({ side: DoubleSide }), wing = attribute('wing', 'float'), beat = attribute('flap', 'vec2'), p = positionGeometry, lift = sin(beat.x.sub(abs(wing).mul(0.9))).mul(0.85).mul(beat.y).add(0.12).mul(abs(wing));
     m.positionNode = vec3(p.x.mul(abs(lift).mul(0.25).oneMinus()), p.y.add(lift.mul(0.55)), p.z); m.colorNode = mix(vec3(0.028, 0.026, 0.026), vec3(0.2, 0.17, 0.14), smoothstep(0.02, -0.06, p.y)); m.roughnessNode = float(0.8); m.metalnessNode = float(0); m.mrtNode = stillVelocity();
-    this.birds = new InstancedMesh(g, m, BIRDS); this.birds.frustumCulled = false; this.birds.castShadow = false; this.birds.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.birds = new InstancedMesh(g, m, BIRDS); this.birds.frustumCulled = false; this.birds.castShadow = false;
     for (let i = 0; i < BIRDS; i++) this.all.push({ p: new Vector3(0, -1e4, 0), v: new Vector3(1, 0, 0), rest: i < CIRCLING ? -1 : 0.6 * i, size: i < CIRCLING ? 1.25 : 0.3 + 0.16 * chance(i, 2), turn: 0 });
     this.group.add(this.birds, falling(), floating(), beams(this.low)); this.group.name = 'life'; parent.add(this.group);
   }

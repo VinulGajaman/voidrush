@@ -7,7 +7,7 @@ const { Fn, If, Loop, normalWorld, positionWorld, saturate, smoothstep, uniform,
 
 const NEAR = 6;
 /** The nearest lamps: place, and how bright. */
-const near = Array.from({ length: NEAR }, () => new Vector4(0, 0, 0, 0)), nodes: N = uniformArray(near);
+const near = Array.from({ length: NEAR }, () => new Vector4(0, 0, 0, 0)), nodes: N = uniformArray(near).setGroup(T3.renderGroup);
 export const WARM = [1, 0.74, 0.44] as const;
 /** How high a lamp hangs above its roof. */
 export const HIGH = 3.7;
@@ -49,6 +49,7 @@ export function placeLamps(course: Course, s: number, originS: number) {
 
 /** The lamp of the rally bike: where it is, which way it shines, how bright. */
 export const headlamp = { at: uniform(new Vector3(0, -1e4, 0)), way: uniform(new Vector3(0, 0, -1)), power: uniform(0) };
+for (const u of Object.values(headlamp)) (u as N).setGroup(T3.renderGroup);
 /** Light of the lamps on a surface. Without a direction: on something small that floats in the air. */
 export const lampLight: N = Fn(([p, n, some]: [N, N, N]) => {
   const sum = vec3(0).toVar();

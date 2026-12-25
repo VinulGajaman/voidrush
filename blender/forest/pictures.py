@@ -23,8 +23,12 @@ def one(job):
             im = Image.open(shape); im = Image.fromarray((np.asarray(im).astype('f4') / 257).astype('u1')) if im.mode.startswith('I') else im.convert('L'); a = im.resize((n, n), Image.LANCZOS); c = spread(c, a)
     r = arm.split(); arm = Image.merge('RGB', (r[0], r[1], a))
     c.save(f'{O}/{kind}{i}_color.jpg', quality=88, subsampling=0 if kind == 'm' else 2); nr.save(f'{O}/{kind}{i}_normal.jpg', quality=88); arm.save(f'{O}/{kind}{i}_arm.jpg', quality=85, subsampling=0); return f'{kind}{i} {d} mean {np.asarray(c).mean((0, 1)).round()} shape {np.asarray(a).mean() / 255:.2f}'
+def edges(c):
+    """The soft rim of needles and leaves had come out white, a pale film over every tree further away: it takes the colour of the nearest whole leaf."""
+    from scipy.ndimage import distance_transform_edt
+    p = np.asarray(c).copy(); firm = p[..., 3] > 230; y, x = distance_transform_edt(~firm, return_distances=False, return_indices=True); p[..., :3] = p[y, x, :3]; return Image.fromarray(p)
 def leaves():
-    c, m = Image.open('art/forest/leaves_color.png'), Image.open('art/forest/leaves_normal.png').convert('RGB'); a = c.getchannel(3); r = m.split(); flat = Image.new('L', c.size, 255)
+    c, m = edges(Image.open('art/forest/leaves_color.png')), Image.open('art/forest/leaves_normal.png').convert('RGB'); a = c.getchannel(3); r = m.split(); flat = Image.new('L', c.size, 255)
     c.convert('RGB').save(f'{O}/l0_color.jpg', quality=90, subsampling=0); Image.merge('RGB', (r[0], r[1], flat)).save(f'{O}/l0_normal.jpg', quality=88); Image.merge('RGB', (r[2], Image.new('L', c.size, 165), a)).save(f'{O}/l0_arm.jpg', quality=90, subsampling=0)
 if __name__ == '__main__':
     leaves()

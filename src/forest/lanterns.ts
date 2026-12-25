@@ -1,4 +1,4 @@
-import { CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LatheGeometry, Matrix4, MeshBasicNodeMaterial, Quaternion, Vector2, Vector3 } from 'three/webgpu';
+import { CylinderGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, MeshBasicNodeMaterial, Quaternion, Vector2, Vector3 } from 'three/webgpu';
 import type { Course } from '../sim/course';
 import { WARM, lamps, lampsOf, type Lamp } from '../game/lamps';
 import { layer } from '../game/layers';
@@ -23,7 +23,7 @@ export class Lanterns {
     const flicker = varying(sin(shared.time.mul(9).add(positionWorld.x.mul(7))).mul(0.05).add(sin(shared.time.mul(5.3).add(positionWorld.x.mul(3))).mul(0.06)).add(1)), v = uv().y, flame = smoothstep(0.75, 0.1, abs(v.sub(0.36)).mul(1.5));
     hot.colorNode = T3.mix(vec3(0.05, 0.052, 0.05).mul(sky.even).mul(0.3), vec3(...WARM).mul(flame.mul(7).add(1.4)).mul(flicker), smoothstep(0.2, 0.8, sky.lights));
     const lathe = (at: [number, number][]) => new LatheGeometry(at.map(([x, y]) => new Vector2(x, y)), 8);
-    const make = (g: InstancedMesh['geometry'], m: InstancedMesh['material'], n: number, name: string) => { const mesh = new InstancedMesh(g, m, n); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.frustumCulled = false; mesh.castShadow = m !== hot; mesh.receiveShadow = m !== hot; mesh.name = name; layer(mesh, 'body'); parent.add(mesh); return mesh; };
+    const make = (g: InstancedMesh['geometry'], m: InstancedMesh['material'], n: number, name: string) => { const mesh = new InstancedMesh(g, m, n); mesh.frustumCulled = false; mesh.castShadow = m !== hot; mesh.receiveShadow = m !== hot; mesh.name = name; layer(mesh, 'body'); parent.add(mesh); return mesh; };
     this.wood = make(trunk(8, 6, 0.12), bark, MAX * 3, 'posts');
     this.iron = make(lathe([[0.006, 0.34], [0.012, 0.26], [0.05, 0.235], [0.125, 0.17], [0.13, 0.155], [0.085, 0.15], [0.085, 0.145], [0.001, 0.145], [0.001, -0.125], [0.085, -0.125], [0.1, -0.135], [0.1, -0.165], [0.03, -0.18], [0.001, -0.18]]), metal, MAX, 'lanterns');
     this.glass = make(new CylinderGeometry(0.075, 0.082, 0.275, 10, 1, true).translate(0, 0.01, 0), hot, MAX, 'flames');

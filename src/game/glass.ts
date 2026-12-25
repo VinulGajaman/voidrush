@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Vector3, type Scene } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Vector3, type Scene } from 'three/webgpu';
 import type { Pane } from '../sim/types';
 import { Surface, T3, f1, noise, shared, stillVelocity, type N } from './surface';
 import { sky } from './weather';
@@ -79,7 +79,7 @@ export class Glass {
   private crumbs: Mesh; private bits: Record<'home' | 'speed' | 'turn', InstancedBufferAttribute>;
 
   constructor(scene: Scene) {
-    const g = new BufferGeometry(), make = (name: string, size: number) => { const a = new BufferAttribute(new Float32Array(MOST * size), size); a.setUsage(DynamicDrawUsage); g.setAttribute(name, a); return a; };
+    const g = new BufferGeometry(), make = (name: string, size: number) => { const a = new BufferAttribute(new Float32Array(MOST * size), size); g.setAttribute(name, a); return a; };
     this.data = { position: make('position', 3), normal: make('normal', 3), home: make('home', 4), speed: make('speed', 4), turn: make('turn', 4) };
     const home = attribute('home', 'vec4'), v = attribute('speed', 'vec4'), spin = attribute('turn', 'vec4');
     // `home.w` is when the crack arrives, `speed.w` how long the piece falls. It turns so that it comes down flat.
@@ -112,7 +112,7 @@ export class Glass {
     scene.add(this.mesh);
 
     // The crumbs: little sharp chips. Each one flies, lands, hops once and slides to rest; the graphics card works out where it is.
-    const chip = splinter(), d = new InstancedBufferGeometry(), own = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(CRUMBS * 4), 4); a.setUsage(DynamicDrawUsage); d.setAttribute(name, a); return a; };
+    const chip = splinter(), d = new InstancedBufferGeometry(), own = (name: string) => { const a = new InstancedBufferAttribute(new Float32Array(CRUMBS * 4), 4); d.setAttribute(name, a); return a; };
     d.setAttribute('position', chip.getAttribute('position')); d.setAttribute('normal', chip.getAttribute('normal')); this.bits = { home: own('home'), speed: own('speed'), turn: own('turn') }; d.instanceCount = CRUMBS;
     {
       // home: where in the pane, how big, when it comes loose. speed: its way, and the time until it lands. turn: two spins, a chance of its own, how hard it lands.

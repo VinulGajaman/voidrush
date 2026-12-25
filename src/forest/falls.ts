@@ -1,5 +1,5 @@
 import { quads } from '../game/quads';
-import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, type Object3D } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, type Object3D } from 'three/webgpu';
 import { echoed } from '../game/echo';
 import { layer } from '../game/layers';
 import { lampHere, lampLight } from '../game/lamps';
@@ -171,7 +171,7 @@ function flowing(art: ForestArt) {
 }
 
 const lots = (count: number) => {
-  const g = quads(), a = new InstancedBufferAttribute(new Float32Array(count * 4), 4); a.setUsage(DynamicDrawUsage); g.setAttribute('home', a);
+  const g = quads(), a = new InstancedBufferAttribute(new Float32Array(count * 4), 4); g.setAttribute('home', a);
   g.setAttribute('seed', new InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, (_, i) => chance(i * 1.31, 5)), 4)); g.instanceCount = 0; return g;
 };
 const place = (at: N): N => T3.modelWorldMatrix.mul(vec4(at, 1)).xyz;
@@ -194,7 +194,7 @@ function wisps(count: number) {
   // Dense at its lower front, torn above.
   const shape = smoothstep(0.5, 0.05, length2(q)).mul(smoothstep(0.32, 0.72, tear.x.mul(0.6).add(fine.y.mul(0.4)).add(uv().y.oneMinus().mul(0.16))));
   m.colorNode = sky.even.mul(vec3(0.27, 0.3, 0.34)).add(sky.beam.mul(against.mul(0.014).add(0.004))).add(varying(lampLight(eyeAt, vec3(0), float(0.4)).mul(0.2).min(vec3(0.2)))); m.opacityNode = shape.mul(smoothstep(0, 0.12, k)).mul(smoothstep(1, 0.8, k)).mul(0.5).mul(smoothstep(0.8, 2.5, d)); m.mrtNode = stillVelocity();
-  const g = lots(count), way = new InstancedBufferAttribute(new Float32Array(count * 2), 2); way.setUsage(DynamicDrawUsage); g.setAttribute('way', way); const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 16; return mesh;
+  const g = lots(count), way = new InstancedBufferAttribute(new Float32Array(count * 2), 2); g.setAttribute('way', way); const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 16; return mesh;
 }
 const length2 = (q: N): N => q.length();
 /** Single drops that jump up where water hits stone. */

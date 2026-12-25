@@ -59,11 +59,13 @@ export async function readySky(renderer: WebGPURenderer, builder: Builder) {
   builder.start(); const make = new PMREMGenerator(renderer), into = make.fromEquirectangular(empty); await builder.stop(); empty.dispose(); light = { make, into };
 }
 
+// The turn of the sky's light is the same for all that stands below it.
+(T3 as N).materialEnvRotation.setGroup(T3.renderGroup);
 export class Air {
   readonly sun = new DirectionalLight();
   private dome: Mesh;
   /** Who flies has to see far: 1 on foot, less in the air where the mist is thick. */
-  private readonly veil = T3.uniform(1); flying = false;
+  private readonly veil = T3.uniform(1).setGroup(T3.renderGroup); flying = false;
   private csm: CSMShadowNode;
 
   private readonly bounce = new HemisphereLight(0x55708f, 0xa98a6c, 0.6);
@@ -119,6 +121,16 @@ export class Air {
       body.addAssign(vec3(0.55, 0.62, 0.85).mul(now.flash).mul(smoothstep(0.75, 0.3, big.y)));
       c.assign(mix(c, body, cover).add(mood.lining.mul(lining).mul(0.5)));
       c.assign(mix(c, haze(d), smoothstep(0.1, 0.0, d.y)));
+      If(mood.woods.greaterThan(0.01), () => {
+        // Behind the last trees the land goes on: three wooded ridges, each paler than the one before it, the tips of the firs along their backs.
+        const air = haze(d).toVar(), turn = atan(d.z, d.x).div(2 * Math.PI).toVar(), up = d.y.toVar();
+        for (const [i, [high, tall, veil]] of ([[0.2, 0.013, 0.86], [0.135, 0.017, 0.7], [0.075, 0.022, 0.5]] as const).entries()) {
+          const line = noise(vec2(turn.mul(2 + i), 0.13 + i * 0.31)).level(0), tips = noise(vec2(turn.mul(23 - i * 6), 0.4 + i * 0.17)).level(0), back = line.x.mul(0.75).add(line.y.mul(0.25)).mul(high).add(tips.w.mul(0.6).add(tips.z.mul(0.4)).mul(tall)), on = smoothstep(0.0012, -0.0012, up.sub(back)).mul(mood.woods);
+          const tone = air.mul(vec3(0.34, 0.42, 0.4)).mul(tips.z.mul(0.5).add(0.75));
+          // Mist lies in the valley before each ridge.
+          c.assign(mix(c, mix(tone, air, smoothstep(back, back.sub(0.075), up).mul(1 - veil).add(veil).min(1)), on));
+        }
+      });
       // The sun is a white glare; the moon has a face.
       const through = cover.oneMinus().max(0.12), blaze = smoothstep(0.99995, 0.99999, close).mul(60).add(pow(saturate(close), 900).mul(1.4)).add(pow(saturate(close), 60).mul(0.3));
       const face = noise(d.xy.sub(toSun.xy).mul(9).add(0.3)), moon = smoothstep(0.99983, 0.99986, close).mul(smoothstep(0.25, 0.75, face.x.mul(0.6).add(face.y.mul(0.4))).mul(0.55).add(0.6)).mul(13).add(pow(saturate(close), 1500).mul(1.6)).add(pow(saturate(close), 90).mul(0.55));
@@ -139,7 +151,8 @@ export class Air {
 
     // Haze grows with distance, is thicker low down and glows toward the sun.
     const ray = positionWorld.sub(shared.eye), far = ray.length(), d = ray.div(far.max(0.01));
-    const low = exp(max(positionWorld.y.sub(shared.eye.y).add(60), 0).mul(-0.012)).mul(0.9).add(0.55);
+    // Below trees it lies on the ground and the crowns stand clear above it.
+    const height = positionWorld.y.sub(shared.eye.y), low = mix(exp(max(height.add(60), 0).mul(-0.012)).mul(0.9).add(0.55), exp(max(height.add(4), 0).mul(-0.06)).mul(0.8).add(0.45), mood.woods);
     // Mist hangs in banks between the houses and drifts with the wind.
     const still = vec2(positionWorld.x, positionWorld.z.sub(shared.origin)), bank = noise(still.add(shared.wind.mul(shared.time).mul(1.5)).div(800)).x;
     const deep = smoothstep(-8, -58, positionWorld.y.sub(shared.eye.y)).mul(bank.mul(1.5).add(0.25)).mul(1.5).mul(mood.mist);

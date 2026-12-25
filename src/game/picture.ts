@@ -1,8 +1,9 @@
-import { NoToneMapping, RenderPipeline, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGPURenderer, AgXToneMapping, SRGBColorSpace } from 'three/webgpu';
+import { EqualDepth, type Material, type RenderTarget, NoToneMapping, RenderPipeline, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGPURenderer, AgXToneMapping, SRGBColorSpace } from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
+import { stir } from './calm';
 import { Echo } from './echo';
 import { Lens } from './lens';
 import { settings } from './settings';
@@ -41,7 +42,12 @@ export class Picture {
     // The second pass starts with the depth of the first, so what is hidden is never shaded. For that both must place every corner exactly alike.
     const reuse = !without.has('reuse'), alike = { invariant: true };
     if (reuse) { lit.renderTarget.depthTexture = first.renderTarget.depthTexture; lit._textures.depth = first._textures.depth; lit.autoClearDepth = false; first.contextNode = T3.context(alike); lit.contextNode = T3.context(alike); }
-    first.name = 'First'; lit.name = 'Lit';
+    if (reuse) {
+      // A new size counts as a new, empty picture, and Three.js would wipe the depth the first pass has just drawn: the whole world would be gone for one picture.
+      const size = lit.setSize.bind(lit), known = (renderer as unknown as { _textures: { get(t: RenderTarget): { depthInitialized?: boolean } } })._textures;
+      lit.setSize = (w: number, h: number) => { size(w, h); known.get(lit.renderTarget).depthInitialized = true; };
+    }
+    first.name = 'First'; lit.name = 'Lit'; if (reuse && !without.has('exact')) exact(renderer, lit.renderTarget);
     first.transparent = false;
     // The fine bumps of the surfaces are left to the lit pass: soft corners do not need them, and working them out twice cost a tenth of every picture.
     first.setMRT(mrt({ output: vec4(packNormalToOctahedral(normalViewGeometry), 1, 1), velocity: vec3(velocity, velocityViewZ) }));
@@ -59,7 +65,7 @@ export class Picture {
     let c: N = lit.getTextureNode();
     if (!without.has('taa')) {
       const smooth: N = taau(c, depth, motion, camera);
-      smooth.currentFrameWeight = 0.06;
+      smooth.currentFrameWeight = 0.06; keen(smooth._historyTextureNode, smooth.beautyNode);
       // As it comes, the smoothing takes the whole world for standing still. Whatever travels with the eyes, the own hands, the cabin, the car,
       // then counts as new in every picture and is never smoothed. Every dot knows how far it came nearer, so that is what is compared.
       const old: N = smooth._reprojection, find = old.getHistoryUV.bind(old); let texel: N = null;
@@ -72,7 +78,9 @@ export class Picture {
     if (!without.has('blur')) {
       // Eyes hold on to the point they run toward, so that stays clear; everything that rushes past it is drawn out.
       const rimward = smoothstep(0.05, 0.42, length(screenUV.sub(0.5).mul(vec2(1.2, 1))));
-      const sharp = c, way = motion.xy.mul(vec2(0.5, -0.5)).mul(this.blur).mul(mix(1, rimward.mul(0.78).add(0.22), this.fast)), much = length(way), limited = way.mul(min(1, float(0.075).div(much.max(1e-5))));
+      const sharp = c, away = T3.perspectiveDepthToViewZ(depth.sample(uv()).level(0).r, float(camera.near), float(camera.far)).negate(),
+        // What is far away stays clear even while the head is thrown about: only what rushes past close by is drawn out.
+        way = motion.xy.mul(vec2(0.5, -0.5)).mul(mix(1, 0.15, smoothstep(5, 26, away))).mul(this.blur).mul(mix(1, rimward.mul(0.78).add(0.22), this.fast)), much = length(way), limited = way.mul(min(1, float(0.075).div(much.max(1e-5))));
       moving = saturate(length(limited.mul(screenSize)).sub(0.5).div(2));
       // As many samples as the movement is long, each dot starting at its own offset: smooth streaks, never a row of copies.
       c = rtt(Fn(() => {
@@ -127,7 +135,7 @@ export class Picture {
       return vec4(rgb, 1);
     })();
     // Sharp only where nothing moves: sharpening a blur turns it into a pattern of dots.
-    const edges: N = without.has('sharpen') ? null : sharpen(out, 1.1), crisp: N = edges ? mix(edges, edges.textureNode.sample(screenUV), moving) : out;
+    const edges: N = without.has('sharpen') ? null : sharpen(out, 0.8), crisp: N = edges ? mix(edges, edges.textureNode.sample(screenUV), moving) : out;
     // Film grain goes on last, so that sharpening does not make it coarse.
     if (without.has('all')) { this.line = new RenderPipeline(renderer, renderOutput(vec4(motion.x.abs().mul(12), motion.y.abs().mul(12), motion.z.abs().mul(2), 1), 0, '')); return; }
     this.line = new RenderPipeline(renderer, Fn(() => {
@@ -142,14 +150,14 @@ export class Picture {
     this.line.outputColorTransform = false;
   }
 
-  setScale(scale: number) { this.first.setResolutionScale(scale); this.lit.setResolutionScale(scale); }
+  setScale(scale: number) { stir(); shared.lod.value = Math.log2(scale) - 0.25; this.first.setResolutionScale(scale); this.lit.setResolutionScale(scale); }
   /** The faster it goes, the longer the shutter stays open. `dt` is the real time since the last picture, so the look does not depend on the frame rate. */
   render(dt = 1 / 60, rush = 0, jumped = false, slow = 0, wide = false) {
     const near = (u: { value: number }, to: number, k: number) => { u.value += (to - u.value) * (1 - Math.exp(-k * dt)); if (Math.abs(to - u.value) < 0.002) u.value = to; };
     near(this.still, Math.max(0, Math.min(1, slow)), 6); near(this.bars, wide ? 1 : 0, wide ? 7 : 9);
     this.fast.value = rush;
     this.renderer.toneMappingExposure = sky.exposure.value * eyes.gain * settings.light;
-    this.blur.value = jumped ? 0 : Math.min(4.5, (0.004 + 0.0175 * rush * rush) / Math.max(dt, 1 / 400));
+    this.blur.value = jumped ? 0 : Math.min(4.5, (0.004 + 0.009 * rush * rush) / Math.max(dt, 1 / 400));
     const { camera } = this, p = this.toward.copy(SUN).multiplyScalar(1000).add(camera.position), front = p.clone().sub(camera.position).normalize().dot(camera.getWorldDirection(new Vector3()));
     p.project(camera);
     this.sunAt.value.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
@@ -158,4 +166,44 @@ export class Picture {
     this.line.render();
     this.echoes.keep(this.renderer, this.plain.value);
   }
+}
+
+/**
+ * The smoothing reads its last picture anew in every picture, a little shifted. Read the simple way, each time takes some of the drawing
+ * away, and after ten pictures in motion a wood is a painting. This curve through sixteen dots, in five reads, keeps it.
+ * What is remembered must also still be possible: a drop that flew past the eyes would otherwise stay behind for some pictures as a stain of dots.
+ */
+function keen(last: N, seen: N) {
+  const plain = last.sample.bind(last);
+  last.sample = (at: N) => {
+    const size = vec2(last.size()), p = at.mul(size), mid = p.sub(0.5).floor().add(0.5).toVar(), f = p.sub(mid).toVar();
+    const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)), w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
+    const w = w1.add(w2).toVar(), a = mid.sub(1).div(size).toVar(), b = mid.add(w2.div(w)).div(size).toVar(), e = mid.add(2).div(size).toVar();
+    const taps = ([[b.x, a.y, w.x.mul(w0.y)], [a.x, b.y, w0.x.mul(w.y)], [b.x, b.y, w.x.mul(w.y)], [e.x, b.y, w3.x.mul(w.y)], [b.x, e.y, w.x.mul(w3.y)]] as N[][]).map(([x, y, k]) => ({ c: plain(vec2(x, y)).level(0).toVar(), k: k.toVar() }));
+    let sum: N = vec4(0), all: N = float(0), least: N = taps[0].c, most: N = taps[0].c;
+    for (const { c, k } of taps) { sum = sum.add(c.mul(k)); all = all.add(k); least = least.min(c); most = most.max(c); }
+    // Never brighter or darker than what it was made from, or edges would grow a rim that feeds itself.
+    // A quarter of the soft reading stays in: falling water and spray, which nothing can follow, would otherwise turn to grain.
+    const was = mix(sum.div(all).clamp(least, most), plain(at).level(0), 0.25), whole = T3.ivec2(seen.size()), dot0 = T3.ivec2(uv().mul(vec2(whole)));
+    let dark: N = null, light: N = null;
+    for (const [x, y] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [-1, 0], [1, 0], [0, 1]]) { const c = seen.load(dot0.add(T3.ivec2(x, y)).clamp(T3.ivec2(0), whole.sub(1))).toVar(); dark = dark ? dark.min(c) : c; light = light ? light.max(c) : c; }
+    return was.clamp(dark.mul(0.55), light.mul(1.5).add(0.01));
+  };
+}
+
+/**
+ * After the first pass it is known for every dot what is seen there. So the lit pass shades exactly that, and none of the thousand
+ * leaves in front whose cut-out edges only turn out to be empty after all the work.
+ */
+function exact(renderer: WebGPURenderer, lit: RenderTarget) {
+  interface Drawn { context: { renderTarget: RenderTarget | null }; material: Material }
+  const back = renderer.backend as unknown as { getRenderCacheKey(o: Drawn): string; pipelineUtils: { createRenderPipeline(o: Drawn, promises: unknown): void } }, tools = back.pipelineUtils, make = tools.createRenderPipeline, key = back.getRenderCacheKey;
+  const known = ({ context, material: m }: Drawn) => context.renderTarget === lit && !m.transparent && m.depthWrite && m.depthTest;
+  // Such a program is only for this pass: a mirror, which has no first pass, must never be given it.
+  back.getRenderCacheKey = function (o) { return key.call(this, o) + (known(o) ? ',exact' : ''); };
+  tools.createRenderPipeline = function (o, promises) {
+    if (!known(o)) { make.call(this, o, promises); return; }
+    const m = o.material, was = m.depthFunc; m.depthFunc = EqualDepth; m.depthWrite = false;
+    try { make.call(this, o, promises); } finally { m.depthFunc = was; m.depthWrite = true; }
+  };
 }

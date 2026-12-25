@@ -1,6 +1,8 @@
 import { shared } from './game/surface';
-import { type Camera, GPUTimer, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
-import { Adapt, Beat, budgetOf } from './game/adapt';
+import { type Camera, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
+import { Adapt, Beat, budgetOf, slowestOf } from './game/adapt';
+import { calmDown, stir } from './game/calm';
+import { Clock } from './game/clock';
 import { Builder } from './game/build';
 import { loadArt, type Art } from './game/assets';
 import { Picture } from './game/picture';
@@ -271,7 +273,7 @@ async function main() {
   });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
-  await renderer.init();
+  await renderer.init(); if (!query.has('restless')) calmDown(renderer);
 
   const cinema = new Cinema(), films = !query.size || query.has('cinema'), builder = new Builder(renderer);
   let art: Art;
@@ -301,7 +303,7 @@ async function main() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, power.lines / innerHeight));
     renderer.setSize(innerWidth, innerHeight, false);
     game.camera.aspect = innerWidth / innerHeight;
-    game.world.air.viewChanged();
+    game.world.air.viewChanged(); stir();
   };
   // A paused game draws nothing by itself, and a new size clears the picture.
   addEventListener('resize', () => { fit(); if (state === 'pause') { game.still(); picture.render(1 / 60, 0, true); } });
@@ -491,7 +493,7 @@ async function main() {
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pause(); });
   renderer.onDeviceLost = () => { lost = true; power.gaveUp(); document.exitPointerLock(); ui.message('The graphics card stopped', 'Your best runs are safe. Start the game again to go on.', ['reload', 'Start again']); };
 
-  const timer = new GPUTimer(renderer);
+  const timer = new Clock(renderer);
   let gpu = 6;
   // &trace=<seconds>: writes down every picture from the first one of the menu on.
   const tracing = window.shell && query.has('trace') ? Number(query.get('trace')) : 0, trace: number[][] = [], memory: number[][] = [], late: string[] = [], t00 = performance.now();
@@ -515,7 +517,7 @@ async function main() {
   if (films) { if (INTRO) cinema.prepare('film/film.mp4'); ui.dark(1); }
   // &trace=…&self=<seed>: the self-driver plays the game itself, with all that a player sees.
   if (tracing && query.has('self')) { game.only = query.get('only')?.split(','); game.begin(Number(query.get('self')), true); game.seat.tour = false; ui.newRun(); ui.clear(); await settle(); }
-  adapt.budget = budgetOf(beat.find()); if (query.has('trace')) console.info('budget', adapt.budget.toFixed(2));
+  const heard = beat.find(); adapt.budget = budgetOf(heard); adapt.slowest = slowestOf(heard); if (query.has('trace')) console.info('budget', adapt.budget.toFixed(2));
   last = performance.now();
   renderer.setAnimationLoop(() => {
     const run = state === 'play' || state === 'travel'; if (run !== controls.free) { controls.free = run; document.body.classList.toggle('run', run); }
@@ -527,7 +529,7 @@ async function main() {
     // Behind the title the game plays by itself.
     if (state === 'pause' || state === 'film' || state === 'travel') return;
     // Behind the results the fall stops, before the street comes.
-    if (state === 'over' && game.runner.vy < 0) game.still(); else game.frame(dt, controls);
+    if (state === 'over' && game.runner.vy < 0) game.still(); else game.frame(dt, controls); const t1 = performance.now();
     const r = game.runner, metres = far();
     if (state === 'play') {
       ui.update(metres, game.score, game.course.placed.find((p) => r.s < p.s1), (1 - game.flow.scale) / 0.7, dt);
@@ -548,16 +550,16 @@ async function main() {
     // Who falls dissolves before the street comes, and the next run appears out of the same ash.
     const going = r.mode === 'dead' && r.cause === 'fall' && r.modeTime > 0.25, gone = picture.gone;
     gone.value = Math.max(0, Math.min(1, gone.value + (going ? dt / 0.75 : -dt / 0.9)));
-    picture.lens.update(game.camera.aspect);
+    picture.lens.update(game.camera.aspect); const t2 = performance.now();
     timer.begin();
     game.reflect(dt);
     picture.render(dt, game.head.rush, game.jumped, state === 'title' ? Math.max(0.35, game.slow) : game.slow, game.seat.filmed);
-    void timer.end().then((r) => { if (r) gpu += (r.delta - gpu) * 0.06; });
+    void timer.end().then((ms) => { if (ms) gpu += (ms - gpu) * 0.06; });
     if (adapt.update(gpu, dt)) { picture.setScale(adapt.scale); settings.scale = Math.max(2, adapt.index); saveSettings(); }
     if (power.update(gpu, adapt.lowest, adapt.highest, dt)) fit();
     if (tracing) {
       if (trace.length % 1500 === 0) { const m = renderer.info.memory as unknown as { geometries: number; textures: number }; memory.push([Math.round((now - t00) / 1000), Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1e6), m.geometries, m.textures, programs.size]); }
-      trace.push([now - t00, dt * 1000, performance.now() - now, r.s, programs.size, adapt.scale, gpu].map((x) => +x.toFixed(2)));
+      trace.push([now - t00, dt * 1000, performance.now() - now, r.s, programs.size, adapt.scale, gpu, t1 - now, t2 - t1, performance.now() - t2].map((x) => +x.toFixed(2)));
       // &snap=<seconds>,<seconds>…: pictures of what is seen then, menu and all.
       if (snaps.length && now - t00 > snaps[0] * 1000) { snaps.shift(); void window.shell!.shot(`s${String(shots++).padStart(2, '0')}`); }
       if (now - t00 > tracing * 1000) window.shell!.report({ loaded, trace, memory, late });

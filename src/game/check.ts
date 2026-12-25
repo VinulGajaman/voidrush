@@ -1,5 +1,6 @@
+import { Clock } from './clock';
 import { power } from './power';
-import { GPUTimer, Quaternion, Vector3, type WebGPURenderer } from 'three/webgpu';
+import { Quaternion, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { wristAt } from './grasp';
 import { RealArm, type Grip } from './limbs';
 import type { Game } from '../main';
@@ -50,12 +51,13 @@ function stepTimes(device: GPUDevice) {
   const views = new WeakMap<object, string>(), look = GPUTexture.prototype.createView; GPUTexture.prototype.createView = function (this: GPUTexture, ...a) { const v = look.apply(this, a); views.set(v, `${this.width}x${this.height} ${this.format} ${this.label}${a[0]?.baseArrayLayer ? ` #${a[0].baseArrayLayer}` : ''}`); return v; };
   let names: string[] = []; const make = device.createCommandEncoder.bind(device), free: GPUBuffer[] = [];
   device.createCommandEncoder = (d?: GPUCommandEncoderDescriptor) => { const e = make(d), begin = e.beginRenderPass.bind(e); e.beginRenderPass = (r: GPURenderPassDescriptor) => {
-    if (names.length >= MOST) return begin(r); const i = names.length, v = [...r.colorAttachments][0]?.view as unknown as { label?: string } | undefined; names.push(`${String(i).padStart(2, '0')} ${views.get((v ?? r.depthStencilAttachment?.view) as object) ?? '?'}${r.depthStencilAttachment ? ' depth' : ''}`);
+    if (names.length >= MOST) return begin(r); const i = names.length, v = [...r.colorAttachments][0]?.view as unknown as { label?: string } | undefined; const what = `${views.get((v ?? r.depthStencilAttachment?.view) as object) ?? '?'}${r.depthStencilAttachment ? ' depth' : ''}`; names.push(`${what} #${names.filter((n) => n.startsWith(what)).length}`);
     return begin({ ...r, timestampWrites: { querySet: set, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } }); }; return e; };
-  return { out, frame() {
+  const each: number[] = [];
+  return { out, each, frame() {
     const was = names; names = []; if (!was.length) return; const to = free.pop() ?? device.createBuffer({ size: MOST * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), e = make();
     e.resolveQuerySet(set, 0, was.length * 2, raw, 0); e.copyBufferToBuffer(raw, 0, to, 0, was.length * 16); device.queue.submit([e.finish()]);
-    void to.mapAsync(GPUMapMode.READ).then(() => { const t = new BigUint64Array(to.getMappedRange()), sum = new Map<string, number>(); was.forEach((n, i) => sum.set(n, (sum.get(n) ?? 0) + Number(t[i * 2 + 1] - t[i * 2]) / 1e6)); for (const [n, v] of sum) { let l = out.get(n); if (!l) out.set(n, (l = [])); l.push(v); } to.unmap(); free.push(to); }).catch(() => {});
+    void to.mapAsync(GPUMapMode.READ).then(() => { const t = new BigUint64Array(to.getMappedRange()), sum = new Map<string, number>(); was.forEach((n, i) => sum.set(n, (sum.get(n) ?? 0) + Number(t[i * 2 + 1] - t[i * 2]) / 1e6)); each.push([...sum.values()].reduce((a, b) => a + b, 0)); for (const [n, v] of sum) { let l = out.get(n); if (!l) out.set(n, (l = [])); l.push(v); } to.unmap(); free.push(to); }).catch(() => {});
   } };
 }
 
@@ -63,8 +65,12 @@ async function bench(game: Game, renderer: WebGPURenderer, look: Picture, contro
   // Exactly the size of the level, 1080p for the best, whatever the window got.
   renderer.setPixelRatio(1); renderer.setSize(Math.round(power.lines * 16 / 9), power.lines, false); if (query.has('inner')) look.setScale(Number(query.get('inner')));
   game.camera.aspect = 16 / 9;
-  const timer = new GPUTimer(renderer), steps = query.has('passes') ? stepTimes((renderer.backend as unknown as { device: GPUDevice }).device) : null;
+  const timer = new Clock(renderer), steps = query.has('passes') ? stepTimes((renderer.backend as unknown as { device: GPUDevice }).device) : null;
   game.begin(Number(query.get('seed') ?? 4), true);
+  // &when=<state>: goes there first, unmeasured. &steady: every picture is 1/60 s of play, so that two measurements see exactly the same.
+  if (query.has('when')) { const w = query.get('when')!, there = Object.hasOwn(STATES, w) ? STATES[w] : (r: Game['runner']) => r.mode === w; for (let i = 0; i < 9000 && !there(game.runner) && game.runner.mode !== 'dead'; i++) { game.frame(1 / 60, controls); if (i % 25 === 0) { look.lens.update(16 / 9); game.reflect(1 / 60); look.render(1 / 60); await picture(); } } }
+  (window as unknown as { __riding: boolean }).__riding = true;
+  const steady = query.has('steady'), places: number[] = [], works: number[] = [], t1s: number[] = [];
   const gaps: number[] = [], cpu: number[] = [], gpu: number[] = [];
   let last = await picture(), most = 0, tris = 0;
   const from = last;
@@ -73,23 +79,23 @@ async function bench(game: Game, renderer: WebGPURenderer, look: Picture, contro
   const caches = (renderer as unknown as { _pipelines: { caches: Map<string, unknown> } })._pipelines.caches, programs = () => caches.size, built: string[] = [];
   let ready = programs();
   const hitches: string[] = [], slow: string[] = [];
-  while (last - from < seconds * 1000) {
+  while (steady ? gaps.length < seconds * 60 && last - from < 20000 : last - from < seconds * 1000) {
     const now = await picture();
     const t0 = performance.now();
     const list = game.world.counts;
     if (query.has('crash') && game.runner.s > Number(query.get('crash')) && game.bot) game.bot.play = () => ({ steer: Number(query.get('steer') ?? 0), jump: false, down: false, up: false });
-    chase(game, controls, query); game.frame((now - last) / 1000, controls);
+    const dt = steady ? 1 / 60 : (now - last) / 1000; chase(game, controls, query); game.frame(dt, controls);
     const t1 = performance.now();
     outside(game, query); look.lens.update(16 / 9);
     if (!steps) timer.begin();
-    game.reflect((now - last) / 1000);
+    game.reflect(dt);
     const t2 = performance.now();
-    look.render((now - last) / 1000, game.head.rush, game.jumped, game.slow, game.seat.filmed);
+    look.render(dt, game.head.rush, game.jumped, game.slow, game.seat.filmed);
     const t3 = performance.now(), made = programs();
     if (made !== ready) { built.push(`${game.runner.s.toFixed(0)} m: ${ready} → ${made} programs: ${[...caches.values()].slice(ready).map((p: any) => `${p.fragmentProgram?.name || '-'}/${p.vertexProgram?.name || '-'} ${(p.fragmentProgram?.code ?? '').length}`).join(', ')}`); ready = made; }
     if (t3 - t0 > 10 && slow.length < 60) slow.push(`${game.runner.s.toFixed(0)} m: move ${(t1 - t0).toFixed(1)}, mirror ${(t2 - t1).toFixed(1)}, draw ${(t3 - t2).toFixed(1)}${list === game.world.counts ? '' : ', new blocks'}`);
-    steps?.frame(); if (!steps) void timer.end().then((r) => { if (r) gpu.push(r.delta); });
-    cpu.push(performance.now() - t0);
+    steps?.frame(); if (!steps) void timer.end().then((ms) => { if (ms) gpu.push(ms); });
+    cpu.push(performance.now() - t0); places.push(game.runner.s); works.push(t3 - t2); t1s.push(t1 - t0);
     gaps.push(now - last);
     if (now - last > 25) hitches.push(`${((now - from) / 1000).toFixed(2)} s: ${(now - last).toFixed(0)} ms, own work before it ${(cpu.at(-2) ?? 0).toFixed(1)} ms, at ${game.runner.s.toFixed(0)} m`);
     last = now;
@@ -101,7 +107,7 @@ async function bench(game: Game, renderer: WebGPURenderer, look: Picture, contro
     const s = list.slice(10).sort((a, b) => a - b), at = (k: number) => +(s[Math.floor(s.length * k)] ?? NaN).toFixed(2);
     return { average: +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(2), half: at(0.5), p99: at(0.99), worst: at(0.9999), count: s.length };
   };
-  return { size: [renderer.domElement.width, renderer.domElement.height], gaps: sum(gaps), cpu: sum(cpu), gpu: sum(gpu), drawCalls: most, triangles: tris, hitches, built, slow, died, table: (game.world as unknown as { forest?: { growth?: { table: string } } }).forest?.growth?.table, steps: steps && [...steps.out].map(([n, l]) => [n, +(l.reduce((a, b) => a + b, 0) / gaps.length).toFixed(2), l.length]).sort((a, b) => (b[1] as number) - (a[1] as number)), metres: Math.round(game.runner.s) };
+  return { along: steps && steps.each.map((ms, i) => [places[i], ms, cpu[i], t1s[i], works[i]].map((x) => +x.toFixed(2))), size: [renderer.domElement.width, renderer.domElement.height], gaps: sum(gaps), cpu: sum(cpu), gpu: sum(gpu), drawCalls: most, triangles: tris, hitches, built, slow, died, table: (game.world as unknown as { forest?: { growth?: { table: string } } }).forest?.growth?.table, steps: steps && [...steps.out].map(([n, l]) => [n, +(l.reduce((a, b) => a + b, 0) / gaps.length).toFixed(2), l.length]).sort((a, b) => (b[1] as number) - (a[1] as number)), metres: Math.round(game.runner.s) };
 }
 
 /** &outside=<x>,<y>,<z>: looks at the runner from beside, to judge the whole body. */

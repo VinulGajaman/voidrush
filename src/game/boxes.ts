@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, type Material } from 'three/webgpu';
+import { BoxGeometry, BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, type Material } from 'three/webgpu';
 import { T3, type N } from './surface';
 const { attribute, positionGeometry, varying, vec3, min } = T3;
 
@@ -72,7 +72,7 @@ export class Boxes {
     this.geo = bevel > 0 ? geometry() : cube();
     const make = (name: string, n: number) => {
       const a = new InstancedBufferAttribute(new Float32Array(max * n), n);
-      a.setUsage(DynamicDrawUsage);
+
       this.geo.setAttribute(name, a);
       return a;
     };
