@@ -100,6 +100,16 @@ describe('sharpness that follows the speed of the PC', () => {
     // A card whose time really follows the size finds one step and stays there.
     for (const full of [8, 12, 16, 20, 25]) { const c = new Adapt(5, 11.15), ms = () => full * (0.45 + 0.55 * c.scale ** 2); run(c, ms, 60); expect(run(c, ms, 120), String(full)).toBe(0); }
   });
+  it('learns what a dot costs on this card, and uses the room there is', () => {
+    // A wood on the owner's card: most of the work does not follow the size.
+    const wood = new Adapt(3, 11.15); run(wood, () => 10 * (0.71 + 0.29 * wood.scale ** 2), 60); expect(wood.scale).toBeGreaterThanOrEqual(0.85);
+    // Every kind of card, with a restless view: it settles within a minute and does not swing.
+    for (const share of [0.1, 0.3, 0.5, 0.7, 0.95]) for (const full of [7, 9, 11, 12, 13, 15, 18, 24, 40]) {
+      let n = 0; const c = new Adapt(2, 11.15), ms = () => full * (1 - share + share * c.scale ** 2) * (1 + 0.04 * Math.sin(n++ / 47)); run(c, ms, 120);
+      expect(run(c, ms, 300), `${share} ${full}`).toBeLessThanOrEqual(6);
+      if (full < 9) expect(c.scale, `${share} ${full}`).toBe(1);
+    }
+  });
   it('never lets a clear picture stumble: the limit fits the beat of every screen', () => {
     for (const hz of [60, 75, 90, 100, 120, 144, 165, 170, 240]) { const beat = 1000 / hz, most = Math.max(budgetOf(beat), slowestOf(beat)); expect(1000 / (Math.ceil(most / beat - 1e-9) * beat), String(hz)).toBeGreaterThanOrEqual(55 - 1e-6); }
     const a = new Adapt(5, budgetOf(10), slowestOf(10)); run(a, () => 12, 60); expect(a.scale).toBe(STEPS[0]);

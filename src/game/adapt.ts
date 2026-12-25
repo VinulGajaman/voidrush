@@ -34,6 +34,12 @@ export class Adapt {
   private bad = 0;
   private good = 0;
   private wait = 0;
+  /** The part of the work that grows with the number of dots. It differs from card to card, so every change of size is used to measure it. */
+  private dots = 0.35;
+  private before: { ms: number; step: number } | null = null;
+  /** Seconds of room asked for before a step up. More after each step up that had to be taken back. */
+  private calm = 5;
+  private since = Infinity;
   constructor(start = STEPS.length - 1, public budget = 13.2, public slowest = 14.5) { this.index = Math.max(0, Math.min(STEPS.length - 1, Math.round(start) || 0)); }
   get lowest() { return this.index === 0; }
   get highest() { return this.index === STEPS.length - 1; }
@@ -42,17 +48,23 @@ export class Adapt {
   private limit(step: number) { return step > CLEAR ? this.budget : Math.max(this.budget, this.slowest); }
   /** `gpuMs` is the smoothed time for one picture. Returns true when the resolution has changed. */
   update(gpuMs: number, dt: number): boolean {
-    this.wait -= dt;
+    this.wait -= dt; this.since += dt; if (this.wait <= 0) this.learn(gpuMs);
     // The next step up costs about this much more.
     const up = this.index < STEPS.length - 1 ? this.from(gpuMs, this.index, this.index + 1) : Infinity;
     this.bad = gpuMs > this.limit(this.index) ? this.bad + dt : 0;
-    this.good = up < (this.index < CLEAR ? this.limit(0) : this.budget) * 0.9 ? this.good + dt : 0;
+    this.good = up < (this.index < CLEAR ? this.limit(0) : this.budget) * 0.9 ? this.good + dt : Math.max(0, this.good - 3 * dt);
     if (this.wait > 0) return false;
     // Far too slow: at once to the size that fits, one hiccup instead of five.
-    if (this.bad > 0.4 && this.index > 0) { const now = this.index; do this.index--; while (this.index > 0 && this.from(gpuMs, now) > this.limit(this.index)); this.wait = 1.5; this.bad = this.good = 0; return true; }
-    if (this.good > 5 && this.index < STEPS.length - 1) { this.index++; this.wait = 6; this.bad = this.good = 0; return true; }
+    if (this.bad > 0.4 && this.index > 0) { const now = this.index; if (this.since < 20) this.calm = Math.min(80, this.calm * 2); this.since = Infinity; this.before = { ms: gpuMs, step: now }; do this.index--; while (this.index > 0 && this.from(gpuMs, now) > this.limit(this.index)); this.wait = 1.5; this.bad = this.good = 0; return true; }
+    if (this.good > this.calm && this.index < STEPS.length - 1) { this.before = { ms: gpuMs, step: this.index }; this.since = 0; this.index++; this.wait = 6; this.bad = this.good = 0; return true; }
     return false;
   }
-  /** About half of the work does not get less with fewer dots. */
-  private from(gpuMs: number, was: number, to = this.index) { const k = STEPS[to] / STEPS[was]; return gpuMs * (0.45 + 0.55 * k * k); }
+  private cost(step: number) { return 1 - this.dots + this.dots * STEPS[step] ** 2; }
+  private from(gpuMs: number, was: number, to = this.index) { return gpuMs * this.cost(to) / this.cost(was); }
+  /** Compares the time before the last change with the time now. The view changes too, so one look counts only half. */
+  private learn(gpuMs: number) {
+    const b = this.before; if (!b) return; this.before = null;
+    const q = gpuMs / b.ms, now = STEPS[this.index] ** 2 - 1, was = STEPS[b.step] ** 2 - 1, d = (q - 1) / (now - q * was);
+    if (Number.isFinite(d)) this.dots += (Math.min(0.95, Math.max(0.25, d)) - this.dots) / 2;
+  }
 }
