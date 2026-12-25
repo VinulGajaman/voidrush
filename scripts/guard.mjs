@@ -16,6 +16,8 @@ for (const f of files) {
   if (size > 25 * 2 ** 20) wrong.push(`${name}: more than 25 MB, Cloudflare refuses it`);
   const text = data.toString('latin1'); for (const [what, says] of SECRET) if (what.test(text)) wrong.push(`${name}: holds ${says}`);
 }
+// The web game asks for the small files; _headers is written last. A build that was cut off would stand there without its sky.
+if (!program) for (const f of [...files.filter((f) => /\.(glb|hdr)$/.test(f)).map((f) => relative(dir, f)), ...(existsSync(join(dir, '_headers')) ? [] : ['_headers'])]) wrong.push(`${f}: the build for the web is not finished`);
 const page = readFileSync(join(dir, 'index.html'), 'utf8'), rule = /Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1] ?? '';
 for (const need of ["default-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'"]) if (!rule.includes(need)) wrong.push(`index.html: the page rule ${need} is missing`);
 if (/ws:|\*|unsafe-eval|script-src[^;]*unsafe-inline/.test(rule)) wrong.push('index.html: the page rules are too open');

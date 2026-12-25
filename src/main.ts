@@ -256,7 +256,7 @@ export class Game {
 
 async function main() {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const board = new Board();
+  const board = new Board(); void board.send();
   const ui = new Ui(board);
   const query = new URLSearchParams(location.search);
   const missing = (e: unknown) => ui.message('A game file is missing', window.shell ? `The file "${(e as Error).message}" is missing or damaged. Please copy the whole game folder again.` : `The file "${(e as Error).message}" did not arrive. Check the connection and try again.`, window.shell ? undefined : ['reload', 'Try again']);
@@ -399,9 +399,16 @@ async function main() {
     for (let i = 0; i < 3; i++) { game.frame(0, controls); picture.render(1 / 60, 0, true); await device.queue.onSubmittedWorkDone(); }
     picture.lens.reset(); controls.clear(); last = performance.now(); state = 'play'; grabMouse();
   };
+  /** How far the runner has come, and for a run that is ended by hand: it counts like any other. */
+  const far = () => { const r = game.runner; return Math.max(0, Math.floor(r.mode === 'dead' ? game.distance : r.s)); };
+  const count = () => { if ((state === 'play' || state === 'pause') && far()) { reportDistance(far(), game.score.points); void board.send(); } };
+  addEventListener('pagehide', (e) => { if (!e.persisted) count(); });
   const start = () => {
     if (INTRO && films && !settings.filmSeen) { void watch(); return; }
     if (state === 'title') night = 1;
+    count();
+    // The server believes a run only if it has heard when it began.
+    board.begin();
     wide();
     game.sound.start();
     controls.clear();
@@ -449,13 +456,13 @@ async function main() {
   let greeted = false, wish: 'play' | 'city' | 'forest' | null = null;
   /** Which page lies over the menu, if any. */
   let page = false, ended: Parameters<typeof ui.over>;
-  const home = () => { state = 'title'; night = 1; game.sound.quiet(); game.begin((Math.random() * 1e6) | 0, true); ui.title(); };
+  const home = () => { count(); state = 'title'; night = 1; game.sound.quiet(); game.begin((Math.random() * 1e6) | 0, true); ui.title(); };
   ui.onAction = (a) => {
     const turn = a === 'settings' || a === 'controls' || a === 'credits' || a === 'map' || a === 'board' || a === 'name' || a === 'mine'; if (turn && !page) before = state; page = turn;
     // The key that was hammered in the fall must not press the button either.
     // Before the first run the player says who it is; whoever does not want to is not greeted again until the next time.
     if ((a === 'play' || a === 'city' || a === 'forest') && !board.me && !greeted && (!query.size || tracing)) { greeted = page = true; before = 'title'; wish = a; ui.name(() => { const w = wish!; wish = null; ui.onAction(w); }); }
-    else if (a === 'later') { const w = wish; wish = null; if (w) ui.onAction(w); else ui.leaders(); }
+    else if (a === 'later') { board.stay(); const w = wish; wish = null; if (w) ui.onAction(w); else ui.leaders(); }
     else if (a === 'name' || a === 'mine') ui.name(() => { const w = wish; wish = null; if (w) ui.onAction(w); else ui.leaders(); }, a === 'mine');
     else if (a === 'board') { wish = null; ui.leaders(); }
     else if (a === 'start') { if (state !== 'over' || overFor > 0.35) start(); }
@@ -465,13 +472,13 @@ async function main() {
     else if (a === 'settings') ui.settings(); else if (a === 'controls') ui.controls(); else if (a === 'credits') ui.credits(); else if (a === 'map') ui.maps(settings.map);
     else if (a === 'menu') home();
     else if (a === 'reload') location.reload();
-    else if (a === 'back') { if (power.chosen()) fit(); game.world.weather.choose(settings.weather); back(); }
+    else if (a === 'back') { board.stay(); if (power.chosen()) fit(); game.world.weather.choose(settings.weather); back(); }
     else window.shell?.quit();
   };
   controls.onKey = (code) => {
     if (code === 'KeyC' && state === 'play') game.seat.outside = !game.seat.outside;
     if (state === 'film' || state === 'travel') return;
-    if (page) { if (code === 'Escape') { page = false; if (power.chosen()) fit(); game.world.weather.choose(settings.weather); back(); } return; }
+    if (page) { if (code === 'Escape') { board.stay(); page = false; if (power.chosen()) fit(); game.world.weather.choose(settings.weather); back(); } return; }
     if (state === 'play') { if (code === 'Escape' || code === 'KeyP') pause(); else if (code === 'KeyR') start(); return; }
     if (state === 'pause' && code === 'Escape') { resume(); return; }
     // A key still held from the fall must not start the next run at once.
@@ -521,7 +528,7 @@ async function main() {
     if (state === 'pause' || state === 'film' || state === 'travel') return;
     // Behind the results the fall stops, before the street comes.
     if (state === 'over' && game.runner.vy < 0) game.still(); else game.frame(dt, controls);
-    const r = game.runner, metres = Math.max(0, Math.floor(r.mode === 'dead' ? game.distance : r.s));
+    const r = game.runner, metres = far();
     if (state === 'play') {
       ui.update(metres, game.score, game.course.placed.find((p) => r.s < p.s1), (1 - game.flow.scale) / 0.7, dt);
       const d = r.mode === 'car' ? r.drive : null; const f = r.mode === 'fly' ? r.flight : r.mode === 'bike' ? r.moto : null; ui.drive(Math.round((f?.speed ?? d?.speed ?? 0) * 3.6), d?.nitro ?? 0, (d?.burn ?? 0) > 0.3, d?.phase === 'drive' || !!f, !!f);

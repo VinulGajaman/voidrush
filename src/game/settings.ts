@@ -28,16 +28,21 @@ const kept = read<Record<string, unknown>>('settings', {}) ?? {};
 export const settings = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, typeof kept[k] === typeof v && (typeof v !== 'string' || /^\w{1,16}$/.test(kept[k] as string)) && (typeof v !== 'number' || Number.isFinite(kept[k])) ? kept[k] : v])) as unknown as Settings;
 export const saveSettings = () => write('settings', settings);
 
-export const best = { distance: Math.max(0, Math.floor(Number(read<unknown>('best', 0)) || 0)) };
+const far = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
+export const best = { distance: far(read<unknown>('best', 0)) };
 /** Reads what is kept under a name, or keeps something new there. */
 export const stored = <T,>(key: string, value: T, keep = false): T => { if (keep) { write(key, value); return value; } return read(key, value); };
 export interface Run { metres: number; style: number; day: number }
+const listed = (v: unknown): Run[] => (Array.isArray(v) ? v.filter((r) => r && [r.metres, r.style, r.day].every(Number.isFinite)) : []);
 /** The ten best runs on this device, the best first. */
-export const runs: Run[] = read<Run[]>('runs', []);
+export const runs: Run[] = listed(read<unknown>('runs', []));
+/** Another window of the game may have written something since. */
+const look = () => { best.distance = far(read<unknown>('best', best.distance)); runs.splice(0, runs.length, ...listed(read<unknown>('runs', runs))); };
+/** The player is known to have come so far, here or on another device. */
+export function reached(distance: number): boolean { look(); if (distance <= best.distance) return false; write('best', best.distance = distance); return true; }
 export function reportDistance(distance: number, style = 0): boolean {
-  runs.push({ metres: distance, style, day: Date.now() }); runs.sort((a, b) => b.metres - a.metres); runs.length = Math.min(10, runs.length); write('runs', runs);
-  if (distance <= best.distance) return false;
-  best.distance = distance;
-  write('best', distance);
-  return true;
+  look(); runs.push({ metres: distance, style, day: Date.now() }); runs.sort((a, b) => b.metres - a.metres); runs.length = Math.min(10, runs.length); write('runs', runs);
+  return reached(distance);
 }
+/** Somebody else plays here now: the runs so far are not theirs. */
+export function forgetRuns() { write('best', best.distance = 0); runs.length = 0; write('runs', runs); }

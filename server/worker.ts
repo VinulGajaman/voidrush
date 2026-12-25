@@ -1,6 +1,6 @@
 // The server of the leaderboard: a Cloudflare Worker with a D1 database. The game itself is plain files next to it.
-//   POST /api/name  { name }                      a new player      → { name, code }
-//   POST /api/back  { name, code }                the same player on another device → { name, metres }
+//   POST /api/name  { name, code }                a new player      → { name, code }   (asking again with the same code is fine: an answer may get lost)
+//   POST /api/back  { name, code }                the same player on another device → { name, metres, rank }
 //   POST /api/start { }                           a pass that tells when somebody began to play → { pass }
 //   POST /api/run   { name, code, pass, metres, style }  a new best run → { metres, rank }
 //   GET  /api/top                                 the best hundred  → { top: [{ name, metres, style }] }
@@ -32,7 +32,8 @@ const same = (a: string, b: string) => { let d = a.length ^ b.length; for (let i
 /** The downloaded game calls from here. Pages of other people may not use the server through their visitors. */
 const APP = 'app://game', DOOR = { 'access-control-allow-origin': APP, vary: 'Origin' };
 
-class Refusal extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+/** `wait`: the same would be believed after so many seconds. */
+class Refusal extends Error { status: number; wait?: number; constructor(status: number, message: string, wait?: number) { super(message); this.status = status; this.wait = wait; } }
 const answer = (body: unknown, status = 200, keep = 0) => new Response(JSON.stringify(body), { status, headers: {
   'content-type': 'application/json', 'cache-control': keep ? `public, max-age=${keep}` : 'no-store', ...DOOR, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" } });
 
@@ -56,12 +57,18 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   try { const v: unknown = JSON.parse(text || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>; } catch { /* below */ }
   throw new Refusal(400, 'Not understood');
 }
+const bare = (code: unknown) => (typeof code === 'string' ? code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '');
 /** The player who knows the code. The answer never tells whether the name or the code was wrong. */
 async function player(env: Env, b: Record<string, unknown>): Promise<Player> {
-  const code = typeof b.code === 'string' ? b.code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+  const code = bare(b.code);
   const p = goodName(b.name) && code ? await env.DB.prepare('SELECT id, name, code, metres FROM players WHERE name = ?').bind(b.name).first<Player>() : null;
   if (!p || !same(p.code, await sign(await secretOf(env), `code ${code}`))) throw new Refusal(403, 'Name and code do not belong together');
   return p;
+}
+/** The place in the world of somebody who came so far; null: further down than is counted. */
+async function rankOf(env: Env, metres: number) {
+  const above = await env.DB.prepare('SELECT COUNT(*) AS n FROM (SELECT 1 FROM players WHERE metres > ? LIMIT ?)').bind(metres, COUNTED).first<{ n: number }>();
+  return above!.n < COUNTED ? above!.n + 1 : null;
 }
 const whole = (v: unknown, most: number) => { if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > most) throw new Refusal(400, 'Not a possible run'); return v; };
 
@@ -74,13 +81,15 @@ export const home = (ip: string) => {
 };
 
 async function newName(env: Env, req: Request, now: number) {
-  const { name } = await body(req);
+  const { name, code: wish } = await body(req), own = bare(wish), brought = own.length === 12 && [...own].every((x) => LETTERS.includes(x));
   if (!goodName(name)) throw new Refusal(400, 'Use 3 to 16 letters or numbers');
   if (rude(name)) throw new Refusal(400, 'Please choose another name');
+  // Somebody who asks again, because the answer got lost or somebody else has played in between, is not a new player.
+  if (brought) { const p = await player(env, { name, code: own }).catch(() => null); if (p) return answer({ name: p.name, code: own.replace(/(.{4})(?=.)/g, '$1-'), metres: p.metres, rank: await rankOf(env, p.metres) }); }
   const secret = await secretOf(env), day = Math.floor(now / 864e5), place = (await sign(secret, `place ${day} ${home(req.headers.get('cf-connecting-ip') ?? '')}`)).slice(0, 24);
   const gate = await env.DB.prepare('SELECT names FROM gate WHERE place = ? AND day = ?').bind(place, day).first<{ names: number }>();
   if (gate && gate.names >= NAMES) throw new Refusal(429, 'Too many new names today. Try again tomorrow');
-  const code = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => LETTERS[x % 32]).join('');
+  const code = brought ? own : [...crypto.getRandomValues(new Uint8Array(12))].map((x) => LETTERS[x % 32]).join('');
   // The database decides: of two who ask at the same moment only one gets it.
   const { meta } = await env.DB.prepare('INSERT OR IGNORE INTO players (name, code, made) VALUES (?, ?, ?)').bind(name, await sign(secret, `code ${code}`), now).run();
   if (!meta.changes) throw new Refusal(409, 'This name is already taken');
@@ -93,12 +102,11 @@ async function newRun(env: Env, req: Request, now: number) {
   const b = await body(req), metres = whole(b.metres, 1e6), style = whole(b.style, 1e8), [from, mark] = String(b.pass ?? '').split('.');
   if (!mark || !/^\d{12,14}$/.test(from) || !same(mark, await sign(await secretOf(env), `pass ${from}`))) throw new Refusal(403, 'Not a possible run');
   const played = (now - Number(from)) / 1000; if (played * 1000 > PASS_LASTS) throw new Refusal(403, 'This run began too long ago');
-  if (metres > FREE + FASTEST * played) throw new Refusal(403, 'Not a possible run');
+  if (metres > FREE + FASTEST * played) throw new Refusal(403, 'Not a possible run', Math.ceil((metres - FREE) / FASTEST - played));
   const p = await player(env, b);
   // Only what is better is written.
   if (metres > p.metres) { await env.DB.prepare('UPDATE players SET metres = ?, style = ?, ran = ? WHERE id = ? AND metres < ?').bind(metres, style, now, p.id, metres).run(); list = null; }
-  const best = Math.max(metres, p.metres), above = await env.DB.prepare('SELECT COUNT(*) AS n FROM (SELECT 1 FROM players WHERE metres > ? LIMIT ?)').bind(best, COUNTED).first<{ n: number }>();
-  return answer({ metres: best, rank: above!.n < COUNTED ? above!.n + 1 : null });
+  const best = Math.max(metres, p.metres); return answer({ metres: best, rank: await rankOf(env, best) });
 }
 
 export async function handle(req: Request, env: Env, now = Date.now()): Promise<Response> {
@@ -113,11 +121,11 @@ export async function handle(req: Request, env: Env, now = Date.now()): Promise<
     }
     if (what === 'POST /api/start') return answer({ pass: `${now}.${await sign(await secretOf(env), `pass ${now}`)}` });
     if (what === 'POST /api/name') return await newName(env, req, now);
-    if (what === 'POST /api/back') { const { name, metres } = await player(env, await body(req)); return answer({ name, metres }); }
+    if (what === 'POST /api/back') { const { name, metres } = await player(env, await body(req)); return answer({ name, metres, rank: await rankOf(env, metres) }); }
     if (what === 'POST /api/run') return await newRun(env, req, now);
     return answer({ error: 'Not found' }, 404);
   } catch (e) {
-    if (e instanceof Refusal) return answer({ error: e.message }, e.status);
+    if (e instanceof Refusal) return answer({ error: e.message, wait: e.wait }, e.status);
     console.error(e); return answer({ error: 'The leaderboard rests for a moment. Try again later' }, 503);
   }
 }

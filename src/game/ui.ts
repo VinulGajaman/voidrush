@@ -131,8 +131,8 @@ export class Ui {
       <div class="far"><b>${metres}</b><span>m</span></div>
       <dl class="sums"><div class="${record ? 'new' : ''}"><dt>${record ? 'New best' : 'Best run'}</dt><dd>${record ? 'Further than ever' : `${best.distance} m`}</dd></div><div><dt>Style</dt><dd>${score.points}</dd></div><div id="place" hidden><dt>In the world</dt><dd></dd></div></dl>
       ${this.menu([['start', 'Run again', 'A new run from the beginning'], ['board', 'Leaderboard', 'Who ran furthest'], ['settings', 'Settings', 'Sound, camera and weather'], ['menu', 'Main menu', 'Back to the start']])}`, 'over');
-    const place = $('place'), tell = () => { const { metres: far, rank } = this.board.sent; if (!far || !this.board.me?.code || !place.isConnected) return; place.hidden = false; place.lastElementChild!.textContent = rank ? `Place ${rank}` : 'Below place 200'; };
-    tell(); void sends?.then(tell);
+    // Only what the server has just said about this very run; an older place may long be somebody else's.
+    const place = $('place'); if (record) void sends?.then(() => { const { board } = this, { rank } = board.sent; if (rank === undefined || board.waits || !board.me?.code || !place.isConnected) return; place.hidden = false; place.lastElementChild!.textContent = rank ? `Place ${rank}` : 'Below place 200'; });
   }
   controls() {
     this.show(`<h1>Controls</h1><dl class="keys">${CONTROLS.map(([keys, text]) => `<dt>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</dt><dd>${text}</dd>`).join('')}</dl>${BACK}`);
@@ -143,7 +143,7 @@ export class Ui {
   name(then: () => void, mine = false) {
     this.named = then;
     this.show(`<h1>${mine ? 'Use your name here' : 'What is your name?'}</h1><p>${mine ? 'Your code is on the Leaderboard page of the device where you chose the name.' : 'It stands next to your best run on the leaderboard. Nobody else can have the same one.'}</p>
-      <form class="who" data-mine="${mine ? 1 : ''}" autocomplete="off"><label for="who">Name</label><input id="who" name="who" type="text" maxlength="16" spellcheck="false" autocapitalize="off" aria-describedby="wrong" value="${this.board.me?.name ?? ''}">
+      <form class="who" data-mine="${mine ? 1 : ''}" autocomplete="off"><label for="who">Name</label><input id="who" name="who" type="text" maxlength="16" spellcheck="false" autocapitalize="off" aria-describedby="wrong" value="${this.board.me?.code && !mine ? '' : this.board.me?.name ?? ''}">
       ${mine ? '<label for="code">Code</label><input id="code" name="code" type="text" maxlength="20" spellcheck="false" placeholder="ABCD-EFGH-JKLM">' : ''}<p id="wrong" role="alert"></p>
       <div class="ways"><button type="submit" class="go">${mine ? 'Use this name' : 'Take this name'}</button>${this.board.online ? `<button type="button" data-do="${mine ? 'name' : 'mine'}">${mine ? 'Choose a new name' : 'I have a name already'}</button>` : ''}<button type="button" data-do="later">Not now</button></div></form>`);
     this.screen.querySelector<HTMLInputElement>('#who')!.focus();
@@ -166,13 +166,15 @@ export class Ui {
     return list;
   }
   leaders() {
-    const { me, sent, online } = this.board, date = (r: Run) => new Date(r.day).toLocaleDateString('en', { day: 'numeric', month: 'long' });
+    const { me, online } = this.board, date = (r: Run) => new Date(r.day).toLocaleDateString('en', { day: 'numeric', month: 'long' }), m = (v: number) => `${v.toLocaleString('en')} m`;
     this.show(`<h1>Leaderboard</h1><div class="leaders"><section id="world" aria-live="polite"><p>${online ? 'Asking who ran furthest…' : ''}</p></section><aside>
-      ${me ? `<h2>${me.name}</h2><p>${best.distance ? `Best run ${best.distance.toLocaleString('en')} m${sent.rank ? `, place ${sent.rank} in the world` : ''}` : 'No run yet'}</p>${me.code ? `<p class="code">Code for another device<b tabindex="0">${me.code}</b></p>` : ''}` : `<h2>No name yet</h2><p>Choose one to be on the list.</p><button class="link" data-do="name">Choose a name</button>`}</aside></div>${BACK}`);
+      ${me ? `<h2>${me.name}</h2><p id="far">${best.distance ? `Best run ${m(best.distance)}` : 'No run yet'}</p>${me.code ? `<p class="code">Your code. With it you play under this name on another device, so write it down<b tabindex="0">${me.code}</b></p><button class="link" data-do="name">Somebody else plays</button>` : ''}` : `<h2>No name yet</h2><p>Choose one to be on the list.</p><button class="link" data-do="name">Choose a name</button>`}</aside></div>${BACK}`); if (me) this.screen.querySelector<HTMLElement>('.back')?.focus();
     const world = $('world'), own = this.board.own(), alone = (why: string) => { world.replaceChildren(Object.assign(document.createElement('p'), { textContent: own.length ? `${why}. These are your own best runs` : `${why}. Run once and your best runs stand here` }), this.track(own.map((r) => ({ who: date(r), metres: r.metres, mine: r === own[0] })))); };
     if (!online) { alone('The world list is not online yet'); return; }
     void this.board.send().then((bad) => { if (bad && world.isConnected) { this.name(() => this.leaders()); $('wrong').textContent = bad; throw 0; } return this.board.top(); }).then((top: Entry[]) => {
       if (!world.isConnected) return;
+      const me = this.board.me, at = top.findIndex((l) => l.name === me?.name), mine = Math.max(best.distance, top[at]?.metres ?? 0);
+      if (me && mine) $('far').textContent = `Best run ${m(mine)}${this.board.waits ? '. It goes to the world list by itself in a while' : at >= 0 ? `, place ${at + 1} in the world` : ', below place 100 in the world'}`;
       if (!top.length) world.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'Nobody is on the list yet. The first place is free' })); else world.replaceChildren(this.track(top.map((l) => ({ who: l.name, metres: l.metres, mine: l.name === me?.name }))));
       world.querySelector('.mine')?.scrollIntoView({ block: 'nearest' });
     }).catch((e) => { if (e !== 0 && world.isConnected) alone((e as Error).message); });
