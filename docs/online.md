@@ -30,6 +30,12 @@ Online since 25 December 2026: https://voidrush.vinul.workers.dev. To publish a 
 - With the address it has the same leaderboard. Runs played without internet wait on the computer and are sent at a later start (tested on this computer).
 - The program is not signed, so Windows may warn at the first start ("More info", then "Run anyway").
 
+## A new version of the download
+
+1. Raise `version` in `package.json`, push, and wait until the pipeline **Game** is green.
+2. Start the pipeline **Release** with the version and the number of that run: `gh workflow run release.yml -f version=v1.0.1 -f run=<number>`. It checks the signature and prepares a draft.
+3. Look at the draft under Releases and publish it. The download link on the front page always leads to the newest one.
+
 ## The trailer
 
 - `trailer/VOIDRUSH-trailer.mp4` (1080p, 60 pictures a second) and `trailer/VOIDRUSH-trailer-small.mp4` for messages.
