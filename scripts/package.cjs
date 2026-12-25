@@ -12,6 +12,7 @@ const path = require('node:path'), fs = require('node:fs');
     arch: 'x64',
     overwrite: true,
     asar: true,
+    icon: path.join(root, 'public', 'favicon.ico'),
     // Everything the game needs is already bundled into dist.
     ignore: (file) => file !== '' && !/^\/(dist|electron|package\.json)(\/|$)/.test(file.replace(/\\/g, '/')),
   });

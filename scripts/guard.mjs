@@ -6,7 +6,7 @@ import { extractFile, listPackage } from '@electron/asar';
 
 const [dir, program] = process.argv.slice(2), wrong = []; if (!dir || !existsSync(dir)) throw new Error('Which folder?');
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-const KINDS = new Set(['.html', '.js', '.css', '.svg', '.jpg', '.avif', '.json', '.ogg', '.wav', '.mp4', '.glb', '.bin', '.hdr', '.gz', '.webp', '.png', '.pack', '.sky']);
+const KINDS = new Set(['.html', '.js', '.css', '.svg', '.ico', '.jpg', '.avif', '.json', '.ogg', '.wav', '.mp4', '.glb', '.bin', '.hdr', '.gz', '.webp', '.png', '.pack', '.sky']);
 const SECRET = [[/[A-Z]:[\\/]+(?:Users|Vinul)[\\/]/i, 'a folder of the maker\'s computer'], [/-----BEGIN [A-Z ]*PRIVATE KEY/, 'a private key'], [/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20}/, 'a GitHub key'], [/\bAKIA[0-9A-Z]{16}\b/, 'an Amazon key'], [/CLOUDFLARE_API_TOKEN/, 'a Cloudflare key'], [/\/\/# sourceMappingURL=/, 'a source map']];
 
 let bytes = 0; const files = walk(dir);
