@@ -16,6 +16,8 @@ A first-person parkour runner without an end. Rooftops, a supercar, a wingsuit, 
 
 **[Play it in the browser](https://voidrush.vinul.workers.dev)**, free and without an account. It needs a computer with a keyboard, and Chrome or Edge. The first start takes a little longer, because about 50 MB have to be loaded.
 
+**[Download it for Windows](https://github.com/VinulGajaman/voidrush/releases/latest/download/VOIDRUSH-windows.zip)** (about 240 MB). Unpack the zip and start `VOIDRUSH.exe`; nothing is installed. The game is not signed yet, so Windows may warn you: click *More info*, then *Run anyway*.
+
 ## Start it from the code
 
 Needs [Node.js](https://nodejs.org) 24.
