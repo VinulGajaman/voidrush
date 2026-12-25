@@ -1,0 +1,10 @@
+{
+  // How the game goes online: see docs/online.md. Files of the game are served directly; only /api runs the server.
+  "name": "voidrush",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./web", "run_worker_first": ["/api/*"] },
+  // One home may send this many times a minute; nobody who plays comes near it.
+  "ratelimits": [{ "name": "CALM", "namespace_id": "4801", "simple": { "limit": 40, "period": 60 } }],
+  "d1_databases": [{ "binding": "DB", "database_name": "voidrush", "database_id": "PUT-THE-ID-HERE" }]
+}

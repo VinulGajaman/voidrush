@@ -1,0 +1,157 @@
+import { NoToneMapping, RenderPipeline, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGPURenderer, AgXToneMapping, SRGBColorSpace } from 'three/webgpu';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { taau } from 'three/addons/tsl/display/TAAUNode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
+import { Lens } from './lens';
+import { settings } from './settings';
+import { SUN, sky, eyes } from './weather';
+import { T3, noise, shared, type N } from './surface';
+const { Fn, builtinAOContext, float, fract, int, length, min, mix, mrt, normalViewGeometry, packNormalToOctahedral, pass, positionWorld, renderOutput, rtt, sample, screenUV, sin, smoothstep, step, uniform, unpackOctahedralToNormal, velocity, velocityViewZ, vec2, vec3, vec4, dot, saturate, Loop, screenSize, screenCoordinate, uv } = T3;
+
+/**
+ * Makes the final picture: a first pass with depth, plain direction and motion; soft shading in corners made
+ * from it at half size; the lit picture; then many pictures in a row are combined into one sharp one at full size.
+ */
+export class Picture {
+  private renderer!: WebGPURenderer;
+  private line: RenderPipeline;
+  private first: N; private lit: N;
+  /** 0 to 1: how much of the picture's movement is smeared. */
+  readonly blur = uniform(0.45);
+  readonly lens = new Lens();
+  private readonly fast = uniform(0);
+  /** 0 to 1: how much time stands still. Then the picture turns into a scene of a film. */
+  readonly still = uniform(0);
+  /** 0 to 1: how far the black bars of a wide film have come in. */
+  readonly bars = uniform(0);
+  /** 0 to 1: how much of the picture has blown away like ash, after a fall and before a new run. */
+  readonly gone = uniform(0);
+  readonly glow: N;
+  /** Where the sun stands on the picture, and how much of its light shines into the lens. */
+  private readonly sunAt = uniform(new Vector2()); private readonly sunSeen = uniform(0);
+  private toward = new Vector3();
+
+  constructor(renderer: WebGPURenderer, scene: Scene, private camera: PerspectiveCamera, without = new Set<string>()) {
+    this.renderer = renderer;
+    renderer.toneMapping = NoToneMapping;
+    const first = (this.first = pass(scene, camera)), lit = (this.lit = pass(scene, camera));
+    // The second pass starts with the depth of the first, so what is hidden is never shaded. For that both must place every corner exactly alike.
+    const reuse = !without.has('reuse'), alike = { invariant: true };
+    if (reuse) { lit.renderTarget.depthTexture = first.renderTarget.depthTexture; lit._textures.depth = first._textures.depth; lit.autoClearDepth = false; first.contextNode = T3.context(alike); lit.contextNode = T3.context(alike); }
+    first.name = 'First'; lit.name = 'Lit';
+    first.transparent = false;
+    // The fine bumps of the surfaces are left to the lit pass: soft corners do not need them, and working them out twice cost a tenth of every picture.
+    first.setMRT(mrt({ output: vec4(packNormalToOctahedral(normalViewGeometry), 1, 1), velocity: vec3(velocity, velocityViewZ) }));
+    const data = first.getTextureNode(), depth = first.getTextureNode('depth'), motion = first.getTextureNode('velocity');
+    const direction = sample((uv: N) => unpackOctahedralToNormal(data.sample(uv).xy));
+
+    const corners: N = ao(depth, direction, camera);
+    corners.resolutionScale = 0.5;
+    corners.samples.value = 8; corners.radius.value = 1.25; corners.scale.value = 2.5; corners.thickness.value = 1;
+    corners.useTemporalFiltering = true;
+
+    // Corners of a metre mean nothing a kilometre away, and the sea seen edge-on at the horizon would count as completely hidden: they fade out.
+    if (!without.has('ao')) lit.contextNode = (reuse ? T3.context(alike) : T3.context({})).context(builtinAOContext(mix(corners.getTextureNode().sample(screenUV).r, 1, smoothstep(500, 1400, positionWorld.distance(shared.eye))).mul(mix(0.3, 1, smoothstep(-62, -9, positionWorld.y.sub(shared.eye.y)).max(smoothstep(1400, 2600, positionWorld.distance(shared.eye)))))).getFlowContextData());
+
+    let c: N = lit.getTextureNode();
+    if (!without.has('taa')) {
+      const smooth: N = taau(c, depth, motion, camera);
+      smooth.currentFrameWeight = 0.06;
+      // As it comes, the smoothing takes the whole world for standing still. Whatever travels with the eyes, the own hands, the cabin, the car,
+      // then counts as new in every picture and is never smoothed. Every dot knows how far it came nearer, so that is what is compared.
+      const old: N = smooth._reprojection, find = old.getHistoryUV.bind(old); let texel: N = null;
+      old.getHistoryUV = (at: N, where: N) => { texel = where; return find(at, where); };
+      old.getPreviousDepth = (at: N, range: N) => { const was = T3.perspectiveDepthToViewZ(old.previousDepthNode.sample(at).r, range.x, range.y); return T3.viewZToPerspectiveDepth(was.add(motion.load(texel).z), range.x, range.y); };
+      c = smooth.getTextureNode();
+    }
+    let moving: N = float(0);
+    if (!without.has('blur')) {
+      // Eyes hold on to the point they run toward, so that stays clear; everything that rushes past it is drawn out.
+      const rimward = smoothstep(0.05, 0.42, length(screenUV.sub(0.5).mul(vec2(1.2, 1))));
+      const sharp = c, way = motion.xy.mul(vec2(0.5, -0.5)).mul(this.blur).mul(mix(1, rimward.mul(0.78).add(0.22), this.fast)), much = length(way), limited = way.mul(min(1, float(0.075).div(much.max(1e-5))));
+      moving = saturate(length(limited.mul(screenSize)).sub(0.5).div(2));
+      // As many samples as the movement is long, each dot starting at its own offset: smooth streaks, never a row of copies.
+      c = rtt(Fn(() => {
+        const step1 = limited.toVar(), dots = length(step1.mul(screenSize)), n = dots.div(4.5).clamp(3, 30).ceil().toVar();
+        const shake = fract(fract(dot(screenCoordinate.xy.add(fract(shared.time.mul(3.7)).mul(64).floor()), vec2(0.06711056, 0.00583715))).mul(52.9829189)).sub(0.5).mul(0.95);
+        const sum = vec3(0).toVar(), all = float(0).toVar(), own = length(motion.sample(uv()).level(0).xy).max(1e-5).toVar();
+        Loop({ start: int(0), end: int(n), type: 'int', condition: '<' }, ({ i }: { i: N }) => {
+          const at = uv().add(step1.mul(float(i).add(0.5).add(shake).div(n).sub(0.5))).toVar();
+          // What moves along with the eyes, like the own hands, leaves no trail on what rushes past behind them.
+          const share = saturate(length(motion.sample(at).level(0).xy).div(own).mul(1.6).sub(0.25)).add(0.03).toVar();
+          sum.addAssign(sharp.sample(at).level(0).rgb.mul(share)); all.addAssign(share);
+        });
+        return vec4(sum.div(all), 1);
+      })());
+    }
+    // Sunlight that streams past houses and rails: how much open sky lies between each point and the sun.
+    const rays: N = without.has('rays') ? null : rtt(Fn(() => {
+      const way = this.sunAt.sub(uv()).toVar(), reach = way.mul(min(1, float(0.55).div(length(way).max(1e-4)))), sum = float(0).toVar();
+      const shake = fract(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))).mul(52.9829189));
+      Loop({ start: int(0), end: int(20), type: 'int', condition: '<' }, ({ i }: { i: N }) => {
+        const k = float(i).add(shake).div(20), at = uv().add(reach.mul(k));
+        sum.addAssign(step(0.99999, depth.sample(at).level(0).r).mul(float(1).sub(k.mul(0.6))));
+      });
+      const near = smoothstep(1.0, 0.05, length(way.mul(vec2(1.6, 1))));
+      return vec4(vec3(sum.div(14).mul(near.mul(near)).mul(this.sunSeen)), 1);
+    })(), 480, 270);
+    this.glow = bloom(c, 0.075, 0.55, 1.7);
+    const seen: N = without.has('blur') ? rtt(c) : c, bright = this.glow;
+    // At speed the rim of the lens pulls the colours a little apart.
+    const rim = screenUV.sub(0.5), smear = rim.mul(dot(rim, rim)).mul(this.fast.mul(this.fast)).mul(0.011);
+    const light: N = Lens.see((at: N) => { const c = seen.sample(at).rgb, split = vec3(seen.sample(at.add(smear)).r, c.g, seen.sample(at.sub(smear)).b); const lit2 = without.has('bloom') ? split : split.add(bright.rgb.mul(vec3(1.22, 0.98, 0.8)).mul(this.still.mul(0.9).add(1))); return rays ? lit2.add(rays.sample(at).r.mul(sky.rays)) : lit2; }, screenUV);
+    const out: N = Fn(() => {
+      // A lens darkens a little toward the corners.
+      const p = screenUV.sub(0.5), shade = float(1).sub(dot(p, p).mul(this.still.mul(0.75).add(1.0)));
+      const lens = renderOutput(vec4(light.rgb.mul(shade), 1), AgXToneMapping, SRGBColorSpace).toVar();
+      // AgX is soft; a little contrast and colour bring the picture back to life.
+      const rgb = lens.rgb.toVar(), g = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+      // Muted like a dark comic film: cool colours lose the most, while fire, rust and skin keep theirs.
+      const warm = saturate(rgb.r.sub(rgb.b).mul(3.2));
+      rgb.assign(mix(vec3(g), rgb, mix(sky.colour.mul(0.88), 0.97, warm)));
+      // Like film: deep but never empty shadows, and bright parts that keep their drawing.
+      const s = saturate(rgb), film = s.mul(s).mul(s.mul(-1.55).add(2.55));
+      rgb.assign(mix(rgb, film, 0.88));
+      // The dark half sinks a little, as in a film at evening, but whatever is in it can still be seen.
+      const low = dot(rgb, vec3(0.2126, 0.7152, 0.0722)); rgb.mulAssign(mix(0.92, 1.03, smoothstep(0.0, 0.42, low)));
+      // Cool shadows, warm light.
+      rgb.mulAssign(mix(sky.shadows, sky.brights, smoothstep(0.08, 0.72, g)));
+      // While time stands still: deep blue-green shadows against amber light (where the sun or a town gives any), a little more colour and a little more depth.
+      const g2 = saturate(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), film2 = mix(vec3(g2), rgb, 1.22).mul(mix(vec3(0.74, 1.0, 1.2), mix(vec3(0.99, 1.02, 1.04), vec3(1.15, 1.0, 0.8), smoothstep(0, 2.5, sky.beam.x.sub(sky.beam.z)).max(sky.town)), smoothstep(0.05, 0.62, g2))), deep = film2.mul(mix(0.86, 1.1, smoothstep(0.03, 0.4, g2)));
+      rgb.assign(mix(rgb, deep, this.still.mul(0.85)));
+      rgb.addAssign(vec3(0.004, 0.009, 0.015));
+      return vec4(rgb, 1);
+    })();
+    // Sharp only where nothing moves: sharpening a blur turns it into a pattern of dots.
+    const edges: N = without.has('sharpen') ? null : sharpen(out, 1.1), crisp: N = edges ? mix(edges, edges.textureNode.sample(screenUV), moving) : out;
+    // Film grain goes on last, so that sharpening does not make it coarse.
+    if (without.has('all')) { this.line = new RenderPipeline(renderer, renderOutput(vec4(motion.x.abs().mul(12), motion.y.abs().mul(12), motion.z.abs().mul(2), 1), 0, '')); return; }
+    this.line = new RenderPipeline(renderer, Fn(() => {
+      const grain = fract(sin(dot(screenUV.add(fract(shared.time.mul(7.13))), vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
+      const at = screenUV.mul(vec2(1.78, 1)), drift = vec2(0.1, 0.16).mul(this.gone);
+      const flakes = noise(at.mul(0.42).add(drift)).z.mul(0.5).add(noise(at.mul(1.7).add(drift.mul(1.6))).w.mul(0.3)).add(length(screenUV.sub(0.5)).oneMinus().mul(0.35)).sub(0.1);
+      const line = this.gone.mul(1.25).sub(0.12), left = smoothstep(line, line.add(0.02), flakes), ember = smoothstep(line.add(0.09), line.add(0.01), flakes).mul(left).mul(smoothstep(0, 0.06, this.gone));
+      const kept = mix(vec3(0.016, 0.022, 0.03), crisp.rgb, left).add(vec3(1, 0.5, 0.2).mul(ember.mul(ember)).mul(0.9));
+      const edge = this.bars.mul(0.118), open = smoothstep(edge.sub(0.0008), edge, min(screenUV.y, screenUV.y.oneMinus())).max(step(this.bars, 0.001));
+      return vec4(kept.add(grain.mul(0.024)).mul(open), 1);
+    })());
+    this.line.outputColorTransform = false;
+  }
+
+  setScale(scale: number) { this.first.setResolutionScale(scale); this.lit.setResolutionScale(scale); }
+  /** The faster it goes, the longer the shutter stays open. `dt` is the real time since the last picture, so the look does not depend on the frame rate. */
+  render(dt = 1 / 60, rush = 0, jumped = false, slow = 0, wide = false) {
+    const near = (u: { value: number }, to: number, k: number) => { u.value += (to - u.value) * (1 - Math.exp(-k * dt)); if (Math.abs(to - u.value) < 0.002) u.value = to; };
+    near(this.still, Math.max(0, Math.min(1, slow)), 6); near(this.bars, wide ? 1 : 0, wide ? 7 : 9);
+    this.fast.value = rush;
+    this.renderer.toneMappingExposure = sky.exposure.value * eyes.gain * settings.light;
+    this.blur.value = jumped ? 0 : Math.min(4.5, (0.004 + 0.0175 * rush * rush) / Math.max(dt, 1 / 400));
+    const { camera } = this, p = this.toward.copy(SUN).multiplyScalar(1000).add(camera.position), front = p.clone().sub(camera.position).normalize().dot(camera.getWorldDirection(new Vector3()));
+    p.project(camera);
+    this.sunAt.value.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    this.sunSeen.value = Math.max(0, Math.min(1, (front - 0.2) * 2.2));
+    this.lens.draw(this.renderer);
+    this.line.render();
+  }
+}

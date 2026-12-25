@@ -1,0 +1,43 @@
+/** Choices the player can make; kept between sessions. */
+export interface Settings {
+  shake: number; bob: number; roll: number; look: number; volume: number; music: number;
+  /** How bright the picture is; 1 is as it was made. */
+  light: number;
+  /** The step of the picture size that fitted this computer last time. */
+  scale: number;
+  calmFlips: boolean; slowMotion: boolean; lens: boolean;
+  /** 'auto', 'best', 'balanced' or 'fast', and the level that 'auto' has found. */
+  graphics: string; power: 1 | 2 | 3;
+  /** 'auto', or the name of the only weather. */
+  weather: string;
+  /** Where the runs begin. */
+  map: 'city' | 'forest';
+  /** The film of how it began has been watched. */
+  filmSeen: boolean;
+}
+
+const DEFAULTS: Settings = { shake: 1, bob: 1, roll: 1, look: 1, volume: 0.8, music: 0.5, light: 1, scale: 5, calmFlips: false, slowMotion: true, lens: true, graphics: 'auto', power: 3, weather: 'auto', map: 'city', filmSeen: false };
+
+const read = <T,>(key: string, fallback: T): T => {
+  try { return JSON.parse(localStorage.getItem(key) ?? '') as T; } catch { return fallback; }
+};
+const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window */ } };
+
+/** What was kept counts only where it is of the right kind. */
+const kept = read<Record<string, unknown>>('settings', {}) ?? {};
+export const settings = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, typeof kept[k] === typeof v && (typeof v !== 'string' || /^\w{1,16}$/.test(kept[k] as string)) && (typeof v !== 'number' || Number.isFinite(kept[k])) ? kept[k] : v])) as unknown as Settings;
+export const saveSettings = () => write('settings', settings);
+
+export const best = { distance: Math.max(0, Math.floor(Number(read<unknown>('best', 0)) || 0)) };
+/** Reads what is kept under a name, or keeps something new there. */
+export const stored = <T,>(key: string, value: T, keep = false): T => { if (keep) { write(key, value); return value; } return read(key, value); };
+export interface Run { metres: number; style: number; day: number }
+/** The ten best runs on this device, the best first. */
+export const runs: Run[] = read<Run[]>('runs', []);
+export function reportDistance(distance: number, style = 0): boolean {
+  runs.push({ metres: distance, style, day: Date.now() }); runs.sort((a, b) => b.metres - a.metres); runs.length = Math.min(10, runs.length); write('runs', runs);
+  if (distance <= best.distance) return false;
+  best.distance = distance;
+  write('best', distance);
+  return true;
+}

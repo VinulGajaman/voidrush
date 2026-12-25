@@ -1,0 +1,56 @@
+# Installed packages
+node_modules/
+
+# Made by a build; made again at any time
+dist/
+web/
+release/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+
+# Checks, pictures of checks and local tools
+.check/
+.claude/
+.wrangler/
+.vscode/
+.idea/
+/x
+/preview/
+/docs/superpowers/
+/docs/*.jpg
+
+# Raw material: 22 GB of downloads, Blender files and footage. What the game needs from it lies finished in public/
+/art/
+/stored/*
+!/stored/README.md
+!/stored/art/
+/stored/art/*
+!/stored/art/guard.glb
+*.blend
+*.blend1
+
+# The finished trailer is too big for git; it is shared as a video
+/trailer/*.mp4
+
+# Never: keys, passwords and personal settings
+.env
+.env.*
+!.env.example
+.dev.vars*
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+*.sqlite
+*.sqlite3
+*.db
+secrets*
+
+# Leftovers of the system
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp

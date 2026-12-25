@@ -1,0 +1,93 @@
+name: Game
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: {}
+concurrency: { group: 'game-${{ github.ref }}', cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
+
+jobs:
+  tests:
+    name: Tests ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read }
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      # No package may run its own programs while it is being installed.
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+        if: matrix.part == 1
+      - run: mkdir -p .check && npx vitest run --shard=${{ matrix.part }}/4
+
+  web:
+    name: Browser version
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install --only-binary=:all: -r scripts/requirements.txt
+      - run: npm run web
+      - run: npm run guard -- web
+      - run: npx wrangler deploy --dry-run
+        env: { WRANGLER_SEND_METRICS: 'false' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: web, path: web, include-hidden-files: false, retention-days: 7 }
+
+  windows:
+    name: Windows version
+    needs: tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write       # signs the note that says where the download was made
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - run: npm run package
+      - run: npm run guard -- dist release/VOIDRUSH-win32-x64
+      - run: Compress-Archive release/VOIDRUSH-win32-x64 release/VOIDRUSH-windows.zip
+      # Anybody can check that the download really comes from this code: gh attestation verify VOIDRUSH-windows.zip -R <this repo>
+      - if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: release/VOIDRUSH-windows.zip }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: VOIDRUSH-windows, path: release/VOIDRUSH-windows.zip, compression-level: 0, retention-days: 7 }
+
+  online:
+    # Sleeps until the owner switches it on: repository variable LIVE = yes, and the two secrets in the environment "online".
+    name: Put it online
+    needs: [tests, web, windows]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.LIVE == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: online
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: web, path: web }
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
