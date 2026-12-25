@@ -36,7 +36,7 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci --ignore-scripts
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: pip install --only-binary=:all: -r scripts/requirements.txt
+      - run: 'pip install --only-binary=:all: -r scripts/requirements.txt'
       - run: npm run web
       - run: npm run guard -- web
       - run: npx wrangler deploy --dry-run
