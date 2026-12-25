@@ -2,6 +2,7 @@ import {
   CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3,
   BufferAttribute, Group, type BufferGeometry, type Material, type PerspectiveCamera, type Scene, type WebGPURenderer,
 } from 'three/webgpu';
+import { Echo } from './echo';
 import type { Course } from '../sim/course';
 import type { Runner } from '../sim/runner';
 import { topAt, type Box } from '../sim/types';
@@ -91,7 +92,7 @@ export class World {
   cross(map: MapName, y: number) {
     this.map = map; this.reveal(); this.areas.reset(); this.stunts.reset(); this.show.reset(); this.scenery.reset(); this.guide.reset(); this.placed = NaN; if (map === 'city') this.city.reset(y - 62); else this.forest?.arrive();
   }
-  private reveal() { const wild = this.map === 'forest'; this.town.visible = !wild; if (this.forest) this.forest.group.visible = wild; this.areas.wild = this.stunts.wild = wild; this.forest?.wake(wild); this.shown = null; }
+  private reveal() { const wild = this.map === 'forest'; Echo.wanted = wild; this.town.visible = !wild; if (this.forest) this.forest.group.visible = wild; this.areas.wild = this.stunts.wild = wild; this.forest?.wake(wild); this.shown = null; }
 
   constructor(private scene: Scene, private art: Art, renderer: WebGPURenderer) {
     this.air = new Air(scene, art, renderer); scene.add(this.town); const town = this.town as unknown as Scene;

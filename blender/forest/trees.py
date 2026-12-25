@@ -57,6 +57,11 @@ def beard(leaf, r, at, along, wide, long, tone=1.0):
     a = at - along * wide / 2; b = at + along * wide / 2; ph = r.random(); drift = np.cross(along, UP) * r.uniform(-.06, .06) * long; g = np.array([[a - UP * long + drift, b - UP * long + drift], [a - UP * long / 2, b - UP * long / 2], [a + UP * .03, b + UP * .03]])
     sheet(leaf, 'moss', g, (norm(np.cross(along, UP) + UP * .2), .3), np.array([[[.75 * tone, .75, ph, 0]] * 2, [[.7 * tone, .4, ph, 0]] * 2, [[.6 * tone, .1, ph, 0]] * 2]))
 
+def twig(part, r, root, go, size, cell, color, simple=False, droop=.3):
+    """A leafy twig: its stalk sits at `root`, it reaches along `go`, lies flat as branches in the shade do, and its tip and sides hang."""
+    go = norm(go); side = np.cross(go, UP) if abs(go[1]) < .95 else np.array([1., 0, 0]); side = norm(side); up = np.cross(side, go); roll = r.uniform(-.5, .5); side = side * math.cos(roll) + up * math.sin(roll); up = np.cross(side, go); f = (0, .5, 1) if not simple else (0, 1); k = (-.5, 0, .5) if not simple else (-.5, .5)
+    g = [[root + go * size * q - UP * size * droop * q * q + side * size * x - up * size * (.55 * x * x + .10 * q) for x in k] for q in f]; c = np.asarray(color, 'f8'); col = np.array([[[c[0] * (.7 + .3 * q), c[1] + .12 * q, c[2], c[3]] for _ in k] for q in f]); sheet(part, cell, g, (norm(go * .55 + UP * .75), .55), col, r.random() < .5)
+
 def maple(seed, H, R, spread, cards, simple=False, leafy=1.0, size=1.0, lean=0.0):
     """An old, bent tree under a coat of moss, as in a rain forest: a few heavy limbs, beards of moss, light leaves far out."""
     r = np.random.default_rng(seed); wood, leaf = Part(), Part(); ends = []; ph = r.uniform(0, 6.28, 4); toes = r.integers(4, 7)
@@ -69,26 +74,26 @@ def maple(seed, H, R, spread, cards, simple=False, leafy=1.0, size=1.0, lean=0.0
         tube(wood, pts, rr, ((14, 8, 5)[min(depth, 2)]) if not simple else (6, 4, 3)[min(depth, 2)], 1.0, sw, r.random(), 1.1, un, shade=.65 + .35 * f)
         if depth and not simple:
             for _ in range(r.integers(1, 4)): k = r.integers(1, n + 1); along = norm((pts[k] - pts[k - 1]) * [1, .3, 1]); beard(leaf, r, pts[k] - UP * rr[k] * .6, along, min(.8, L * .35), r.uniform(.6, 1.9) * (1 if depth == 1 else .7))
-        if depth >= 2: ends.extend([(pts[-1], sw[-1]), (pts[n // 2 + 1], sw[n // 2 + 1])]); return
+        if depth >= 2: ends.extend([(pts[-1], sw[-1], pts[-1] - pts[-2]), (pts[n // 2 + 1] if n > 2 else pts[-2], sw[n // 2 + 1], pts[n // 2 + 1] - pts[n // 2])]); return
         m = (r.integers(4, 6) if depth == 0 else r.integers(3, 5)); a0 = r.uniform(0, 6.28)
         for j in range(m):
             f_ = 1 if j == 0 else r.uniform(.5, .98) if depth == 0 else r.uniform(.3, .95); k = min(n, max(1, round(f_ * n))); a = a0 + j / m * 6.28 + r.uniform(-.4, .4); out = np.array([math.cos(a), 0, math.sin(a)]); go = norm(d * (.55 if j else 1.2) + out * (1.0 if depth == 0 else .85) + UP * r.uniform(-.05, .35))
             limb(pts[k] * 1.0, go, (spread if depth == 0 else L * .62) * r.uniform(.75, 1.2), rr[k] * (.72 if j == 0 else r.uniform(.42, .6)), depth + 1, sw[k])
     limb(np.array([0., -.4, 0]), np.array([lean, 1, lean * .4]), H * .45, R, 0, 0.0)
     c = np.mean([e[0] for e in ends], 0); big = max(np.linalg.norm(e[0] - c) for e in ends)
-    for p, sw in ends:
-        for _ in range(cards if not simple else 1):
-            q = p + r.normal(0, .5, 3) * [1, .55, 1] * size; s = size * r.uniform(1.1, 1.9) * (1.75 if simple else 1); z = norm((q - c) * [1, .6, 1] / big + UP * .55 + r.normal(0, .45, 3)); x = norm(np.cross(UP, z)); y = np.cross(z, x); turn = r.uniform(-.7, .7); x, y = x * math.cos(turn) + y * math.sin(turn), y * math.cos(turn) - x * math.sin(turn); d = np.linalg.norm(q - c) / big; shade = .38 + .62 * min(1, d) ** 1.4; ph_ = r.random(); cup = z * s * .16
-            g = [[q + x * s * (i - .5) + y * s * (j - .5) - (cup if (i, j) != (.5, .5) else 0) for i in ((0, .5, 1) if not simple else (0, 1))] for j in ((0, .5, 1) if not simple else (0, 1))]
-            if r.random() < leafy: sheet(leaf, ['small0', 'small0', 'small1', 'island0', 'island1'][r.integers(5)], g, (norm((q - c) / big + UP * .7), .6), [shade, sw + .25, ph_, .3 + .7 * r.random()], r.random() < .5)
+    for p, sw, way in ends:
+        a0 = r.uniform(-.3, .3)
+        for j in range(cards if not simple else 2):
+            # The twigs of one branch end fan out from it to all sides, one below the other.
+            a = a0 + ((j - .5) * 1.7 if simple else (j - (cards - 1) / 2) * 1.0); flat = norm(way * [1, .25, 1] + (p - c) * [.4, .1, .4] / big); go = np.array([flat[0] * math.cos(a) - flat[2] * math.sin(a), .12 + .22 * r.random() - .1 * j, flat[0] * math.sin(a) + flat[2] * math.cos(a)]); s = size * r.uniform(1.15, 1.6) * (1.3 if simple else 1); out = np.linalg.norm((p - c) / big); shade = .55 + .45 * min(1, out) * (.75 + .25 * r.random())
+            if r.random() < leafy: twig(leaf, r, p - norm(go) * s * .12 - UP * .08 * j, go, s, ['small0', 'small1', 'island0', 'island1'][r.integers(4)], [shade, sw + .16, r.random(), .3 + .7 * r.random()], simple, r.uniform(.2, .42))
     return wood.done(), leaf.done()
 
 def bush(seed, H, W, cards, cells, simple=False):
     r = np.random.default_rng(seed); wood, leaf = Part(), Part()
     for j in range(5 if not simple else 2): a = j / 5 * 6.28 + r.uniform(-.4, .4); e = np.array([math.cos(a) * W * .4, H * r.uniform(.5, .85), math.sin(a) * W * .4]); tube(wood, [np.zeros(3) - UP * .1, e * [.35, .55, .35], e], np.array([.022, .015, .005]) * H * .6, 3, 1.0, np.array([0, .15, .4]), r.random(), .5, shade=.6)
-    for _ in range(cards if not simple else cards // 3):
-        a = r.uniform(0, 6.28); h = r.uniform(.15, 1) ** .8; d = r.uniform(.25, 1) * math.sqrt(max(.05, 1 - (h * 1.05 - .45) ** 2 * 1.6)); q = np.array([math.cos(a) * W / 2 * d, h * H * .9, math.sin(a) * W / 2 * d]); s = min(H, W) * r.uniform(.42, .66) * (1.6 if simple else 1); z = norm(q * [1, .5, 1] + UP * H * .25 + r.normal(0, .35, 3)); x = norm(np.cross(UP, z)); y = np.cross(z, x); cup = z * s * .15
-        g = [[q + x * s * (i - .5) + y * s * (j - .5) - (cup if (i, j) != (.5, .5) else 0) for i in ((0, .5, 1) if not simple else (0, 1))] for j in ((0, .5, 1) if not simple else (0, 1))]; sheet(leaf, cells[r.integers(len(cells))], g, (norm(q * [1, .6, 1] + UP * H * .4), .6), [(.4 + .6 * d) * (.55 + .45 * h), .15 + .45 * h, r.random(), .3 + .7 * r.random()], r.random() < .5)
+    for k in range(cards if not simple else cards // 3):
+        a = k * 2.4 + r.uniform(-.4, .4); h = ((k + .5) / (cards if not simple else cards // 3)) ** .8 * .8 + .05; out = np.array([math.cos(a), 0, math.sin(a)]); q = out * W * .10 * (1.2 - h) + UP * h * H * .78; s = min(H, W) * r.uniform(.42, .6) * (1.35 if simple else 1); twig(leaf, r, q, out * (1.1 - .75 * h) + UP * (.12 + .75 * h), s, cells[r.integers(len(cells))], [.45 + .55 * h, .15 + .4 * h, r.random(), .3 + .7 * r.random()], simple, r.uniform(.18, .4))
     return wood.done(), leaf.done()
 def snag(seed, H, R, simple=False):
     r = np.random.default_rng(seed); wood, leaf = Part(), Part(); hs = np.array([-.5, 0, .2, .5, 1, 2, 4, 6, H - .5, H]) if not simple else np.array([-.5, .4, 2, H]); ph = r.uniform(0, 6.28, 3); line = np.array([[math.sin(h * .3) * .15, h, 0] for h in hs])
@@ -101,7 +106,7 @@ KINDS = [
     ('giant0', lambda s: fir(1, 39, .98, 14, 5.4, .95, .06, 1.0, s, .8)), ('giant1', lambda s: fir(2, 33, .7, 10.5, 4.6, .85, .08, .95, s, .8)),
     ('fir0', lambda s: fir(3, 23, .33, 4.6, 3.5, .62, .05, .7, s, .5)), ('fir1', lambda s: fir(4, 18, .2, 7, 2.5, .6, .22, .6, s, .5)),
     ('young0', lambda s: fir(5, 7.5, .085, .5, 1.75, .36, .03, .3, s)), ('young1', lambda s: fir(6, 3.4, .045, .15, 1.0, .24, .02, .2, s)),
-    ('maple0', lambda s: maple(7, 13, .42, 4.6, 3, s, 1, 1.15, .22)), ('maple1', lambda s: maple(18, 10, .3, 3.7, 3, s, 1, 1.0, -.3)),
+    ('maple0', lambda s: maple(7, 13, .42, 4.6, 5, s, 1, .95, .22)), ('maple1', lambda s: maple(18, 10, .3, 3.7, 4, s, 1, .88, -.3)),
     ('bush0', lambda s: bush(9, 2.9, 3.2, 26, ['small0', 'small1', 'island0'], s)), ('bush1', lambda s: bush(10, 1.7, 2.2, 18, ['island0', 'island1', 'small0'], s)),
     ('snag', lambda s: snag(11, 8.5, .46, s))]
 def fernery(cell, w, h, quads, seed):

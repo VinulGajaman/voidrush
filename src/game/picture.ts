@@ -3,6 +3,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
+import { Echo } from './echo';
 import { Lens } from './lens';
 import { settings } from './settings';
 import { SUN, sky, eyes } from './weather';
@@ -28,6 +29,7 @@ export class Picture {
   /** 0 to 1: how much of the picture has blown away like ash, after a fall and before a new run. */
   readonly gone = uniform(0);
   readonly glow: N;
+  private readonly echoes = new Echo(); private plain: N;
   /** Where the sun stands on the picture, and how much of its light shines into the lens. */
   private readonly sunAt = uniform(new Vector2()); private readonly sunSeen = uniform(0);
   private toward = new Vector3();
@@ -65,6 +67,7 @@ export class Picture {
       old.getPreviousDepth = (at: N, range: N) => { const was = T3.perspectiveDepthToViewZ(old.previousDepthNode.sample(at).r, range.x, range.y); return T3.viewZToPerspectiveDepth(was.add(motion.load(texel).z), range.x, range.y); };
       c = smooth.getTextureNode();
     }
+    this.plain = c;
     let moving: N = float(0);
     if (!without.has('blur')) {
       // Eyes hold on to the point they run toward, so that stays clear; everything that rushes past it is drawn out.
@@ -153,5 +156,6 @@ export class Picture {
     this.sunSeen.value = Math.max(0, Math.min(1, (front - 0.2) * 2.2));
     this.lens.draw(this.renderer);
     this.line.render();
+    this.echoes.keep(this.renderer, this.plain.value);
   }
 }

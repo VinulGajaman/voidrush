@@ -1,8 +1,9 @@
 import { quads } from '../game/quads';
 import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, type Object3D } from 'three/webgpu';
+import { echoed } from '../game/echo';
 import { layer } from '../game/layers';
 import { lampHere, lampLight } from '../game/lamps';
-import { Surface, T3, noise, shared, stillVelocity, type N, grain } from '../game/surface';
+import { Surface, T3, noise, noiseTexture, shared, stillVelocity, type N, grain } from '../game/surface';
 import { slideWake } from '../game/water';
 import { now, sky } from '../game/weather';
 import { LAYERS, type ForestArt } from './art';
@@ -25,8 +26,8 @@ export class Falls {
   private sheet: Mesh; private stream: Mesh; private mist: Mesh; private spray: Mesh; private wisp: Mesh; private base = 0; private key = '';
 
   constructor(parent: Object3D, art: ForestArt) {
-    const flat = (m: Surface) => { const mesh = new Mesh(new BufferGeometry(), m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.visible = false; layer(mesh, 'large'); parent.add(mesh); return mesh; };
-    this.sheet = flat(falling()); this.stream = flat(flowing(art));
+    const flat = (m: Surface | MeshBasicNodeMaterial) => { const mesh = new Mesh(new BufferGeometry(), m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.visible = false; layer(mesh, 'large'); parent.add(mesh); return mesh; };
+    this.sheet = flat(falling()); this.sheet.renderOrder = 15; this.stream = flat(flowing(art));
     this.mist = puffs(PUFFS); this.spray = drops(DROPS); this.wisp = wisps(WISPS); parent.add(this.mist, this.spray, this.wisp);
   }
   reset() { this.key = ''; }
@@ -106,8 +107,8 @@ const first = Math.min(...shape.gorges.map((g) => g.a), ...shape.brooks.map((c) 
     }
     for (const c of shape.caves) for (const [s, way] of [[c.a - 0.75, -1], [c.b + 0.75, 1]] as const) {
       yield; if (way > 0 && c.shut) continue;
-      const y = shape.smooth(s); const top = shape.top(s) ?? y; fall(0, top + 6.5, s - way * 0.35, 0, way, 8.6, shape.valleyAt(s) ? 34 : 6.6, 0.55, chance(s, 3), 0.6, shape.valleyAt(s) ? 0.5 : 0.8, 0.17);
-      for (const side of [-1, 1]) fall(side * 3.4, top + 6.2, s, 0, way, 2.2, 6.3, 0.75, chance(s, 5 + side), 0.5, 0.9);
+      const y = shape.smooth(s), top = shape.top(s) ?? y, rim = Math.max(6.5, Math.min(9.3, c.y - top - 0.3)); fall(0, top + rim, s - way * 0.35, 0, way, 8.6, (shape.valleyAt(s) ? 34 : 6.6) + rim - 6.5, 0.55, chance(s, 3), 0.6, shape.valleyAt(s) ? 0.5 : 0.8, 0.17);
+      for (const side of [-1, 1]) fall(side * 3.4, top + rim - 0.3, s, 0, way, 2.2, rim - 0.2, 0.75, chance(s, 5 + side), 0.5, 0.9);
       curtains.push({ s: s + way * 0.4, x: 0, wide: 4.6, y: top });
       for (let k = 0; k < 34; k++) { const r = (i: number) => chance(k * 3.1 + s, i); fog.push(((k + r(1)) / 34 - 0.5) * 9, top + 0.15 + 0.5 * r(2) ** 2, base - (s + way * (0.5 + 1.3 * r(3))), 0.9 + 1.3 * r(4)); }
       for (let k = 0; k < 260; k++) { const r = (i: number) => chance(k * 1.7 + s, i + 20); wet.push((r(1) - 0.5) * 7.6, top + 0.03, base - (s + way * (0.35 + 0.4 * r(2))), 0.55); }
@@ -121,24 +122,25 @@ const first = Math.min(...shape.gorges.map((g) => g.a), ...shape.brooks.map((c) 
   place(originS: number) { for (const m of [this.sheet, this.stream, this.mist, this.spray, this.wisp]) m.position.z = originS - this.base; }
 }
 
-/** Falling water. What is seen moves by the time each part has been falling, so it gets faster and longer on its way down, as real water does. */
 /** Water shows only where its rocks and its bed stand already: the land grows to some 210 m ahead. It comes out of the mist dot by dot. */
 const built = (): N => smoothstep(206, 176, positionWorld.sub(shared.eye).length()).greaterThan(grain.mul(0.98).add(0.01));
 
+/** Falling water. What is seen moves by the time each part has been falling, so it gets faster and longer on its way down, as real water does. */
+/** The noise without its ragged finest detail, however close one looks, and calm where it gets smaller than the dots of the picture. */
+const mild = (at: N, least: number): N => { const p = at.mul(noiseTexture.image.width), dx = p.dFdx(), dy = p.dFdy(); return noise(at).level(T3.log2(T3.max(dot(dx, dx), dot(dy, dy)).max(1e-6)).mul(0.5).add(0.6).max(least)); };
 function falling() {
-  const m = new Surface({ side: DoubleSide }), f = varying(attribute('flow', 'vec4')), t = f.y.sub(shared.time.mul(0.92)), x = f.x, n = varying(normalLocal).normalize();
-  const bunch = noise(vec2(x.div(5.2), t.mul(0.55))), rope = noise(vec2(x.div(1.9).add(bunch.x.mul(0.2)), t.mul(0.9).add(0.3))), thread = noise(vec2(x.div(0.8).add(rope.y.mul(0.16)), t.mul(0.62))), froth = noise(vec2(x.div(0.74).add(thread.x.mul(0.05)), t.mul(2.1)));
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide }), f = varying(attribute('flow', 'vec4')), t = f.y.sub(shared.time.mul(0.92)), x = f.x, n = varying(normalLocal).normalize();
+  const bunch = mild(vec2(x.div(5.2), t.mul(0.55)), 3), rope = mild(vec2(x.div(1.9).add(bunch.x.mul(0.2)), t.mul(0.9).add(0.3)), 2), thread = mild(vec2(x.div(0.9).add(rope.y.mul(0.16)), t.mul(0.4)), 1), froth = mild(vec2(x.div(1.1).add(thread.x.mul(0.05)), t.mul(1.5)), 2);
   // Bunches of water race down with a round head and leave a torn tail behind them.
-  const race = fract(t.mul(1.25).add(rope.y.mul(1.7)).add(bunch.w.mul(1.3))), comet = race.mul(race).mul(smoothstep(1, 0.93, race)).mul(smoothstep(0.1, 0.7, f.y));
-  const body = bunch.x.mul(0.24).add(rope.x.mul(0.22)).add(thread.z.mul(0.24)).add(froth.w.mul(0.2)).add(comet.mul(0.24)).sub(0.02), rim = smoothstep(0, 0.26, f.z.add(rope.z.sub(0.5).mul(0.34)).add(thread.y.sub(0.5).mul(0.16))), thick = body.mul(rim).add(rim.mul(0.16)).toVar();
-  m.maskNode = thick.sub(f.w).mul(4.2).add(0.18).greaterThan(grain.mul(0.95)).and(built());
-  // Thin water is clear and dark, broken water full of air is white.
-  const air = smoothstep(0.4, 0.9, thick.add(froth.y.sub(0.5).mul(0.5)).add(thread.w.sub(0.5).mul(0.3)).add(smoothstep(0, 1.6, f.y).mul(0.12))), lit = mix(vec3(0.05, 0.075, 0.075), vec3(0.36, 0.43, 0.47), air).mul(mix(0.3, 1.25, thread.w.mul(0.3).add(froth.z.mul(0.45)).add(comet.mul(0.4))));
-  m.colorNode = lit; m.roughnessNode = mix(0.16, 0.6, air); m.metalnessNode = float(0);
-  const side = normalize(vec3(n.z, 0, n.x.negate()).add(vec3(0.0001))); m.normalNode = cameraViewMatrix.transformDirection(normalize(n.add(vec3(0, 0.25, 0)).add(side.mul(rope.w.sub(0.5).mul(1.1).add(thread.w.sub(0.5).mul(0.7)))).add(vec3(0, froth.z.sub(0.5).mul(0.7), 0))));
-  // Light goes in and comes out again on the other side.
-  const eye = normalize(positionWorld.sub(shared.eye)), against = pow(saturate(dot(eye, now.sun)), 3);
-  m.emissiveNode = lit.mul(sky.even.mul(0.05).add(sky.beam.mul(against.mul(0.014))).add(lampHere())); m.mrtNode = stillVelocity();
+  const race = fract(t.mul(1.25).add(rope.y.mul(1.7)).add(bunch.w.mul(1.3))), comet = race.mul(race).mul(smoothstep(1, 0.8, race)).mul(smoothstep(0.1, 0.7, f.y));
+  const body = bunch.x.mul(0.24).add(rope.x.mul(0.22)).add(thread.z.mul(0.26)).add(froth.w.mul(0.17)).add(comet.mul(0.2)).sub(0.02), rim = smoothstep(0, 0.34, f.z.add(rope.z.sub(0.5).mul(0.42)).add(thread.y.sub(0.5).mul(0.2))), thick = body.mul(rim).add(rim.mul(0.16)).toVar();
+  // Over the rim it slides as a smooth skin; the longer it falls, the more air gets into it, until it is a white veil.
+  const old = smoothstep(0.05, 0.9, f.y), dense = saturate(thick.sub(f.w).mul(mix(4.2, 3, old)).add(0.16)).toVar(), air = saturate(dense.mul(0.55).add(old.mul(0.3)).add(froth.y.sub(0.5).mul(0.5)).add(thread.w.sub(0.5).mul(0.45)).add(comet.mul(0.25)));
+  const near = positionWorld.distance(shared.eye), eye = normalize(positionWorld.sub(shared.eye)), against = pow(saturate(dot(eye, now.sun)), 4), side = saturate(dot(n, now.sun)).mul(0.6).add(0.4);
+  m.opacityNode = dense.mul(dense.mul(-0.6).add(1.6)).mul(mix(0.62, 0.94, air)).mul(smoothstep(206, 176, near)).mul(smoothstep(0.3, 1.5, near)).mul(smoothstep(-0.32, 0.02, f.y.add(thread.x.sub(0.5).mul(0.12))));
+  // Clear water is dark and blue-green, broken water white; light comes in from the sky and shines through from behind.
+  const lit = mix(vec3(0.07, 0.11, 0.115), vec3(0.5, 0.56, 0.6), air).mul(mix(0.35, 1.25, smoothstep(0.25, 0.75, thread.w.mul(0.55).add(froth.z.mul(0.45)))));
+  m.colorNode = lit.mul(sky.even.mul(0.42).add(sky.beam.mul(side.mul(0.013).add(against.mul(0.022)))).add(lampHere().mul(0.8))); m.mrtNode = stillVelocity();
   return m;
 }
 
@@ -159,11 +161,12 @@ function flowing(art: ForestArt) {
   const light = web(floorAt, 1).mul(web(floorAt.add(4.7), -1).add(0.35)).mul(0.9).add(0.55), clear = exp(vec3(1.25, 0.62, 0.72).mul(d.mul(1.6)).negate());
   const foam = smoothstep(0.5, 0.78, broad.x.mul(0.4).add(fine.x.mul(0.45)).add(near.mul(0.42)).add(smoothstep(0.1, 0.0, deep).mul(0.18)).add(fine.y.mul(0.1)).add(wild).add(calmer).sub(0.09)).mul(0.85).max(wave.z.mul(0.95));
   m.colorNode = mix(mix(vec3(0.016, 0.036, 0.03), bed.mul(light).mul(0.85), clear), vec3(0.46, 0.5, 0.5), foam);
-  // It shows the wood above it: dark crowns, and here and there a gap of sky.
-  const turned = T3.atan(eye.x, eye.z.negate().max(0.05)).add(slope.x.mul(0.7)), wood = noise(vec2(turned.mul(0.3).add(p.x.mul(0.02)), abs(eye.y).mul(0.5).add(slope.y.mul(0.16)))), gap = smoothstep(0.36, 0.76, wood.x.mul(0.55).add(wood.w.mul(0.45)));
-  m.aoNode = mix(mix(0.24, 0.66, gap), 0.85, foam);
-  m.roughnessNode = mix(0.07, 0.65, foam); m.metalnessNode = float(0); m.normalNode = cameraViewMatrix.transformDirection(n);
-  m.emissiveNode = (m.colorNode as N).mul(lampHere().add(sky.even.mul(0.3))).add(foam.mul(sky.even).mul(0.02)); m.mrtNode = stillVelocity();
+  // It shows the wood above it, torn by its waves, and less of it the steeper one looks in.
+  const gentle = normalize(vec3(n.x.mul(0.42), 1, n.z.mul(0.42))), back = T3.reflect(eye, gentle), way = normalize(vec3(back.x, back.y.max(0.03), back.z)), wood = echoed(way), mirror = pow(saturate(dot(eye.negate(), gentle)).oneMinus(), 4).mul(0.9).add(0.04).mul(foam.oneMinus());
+  m.aoNode = mix(0.16, 0.85, foam);
+  m.roughnessNode = mix(0.09, 0.65, foam); m.metalnessNode = float(0); m.normalNode = cameraViewMatrix.transformDirection(n);
+  m.emissiveNode = (m.colorNode as N).mul(lampHere().add(sky.even.mul(0.3))).add(foam.mul(sky.even).mul(0.02)).add(mix(sky.hazeFlat.mul(sky.flat).mul(0.4), wood.rgb, wood.a).mul(mirror));
+  m.mrtNode = stillVelocity();
   return m;
 }
 

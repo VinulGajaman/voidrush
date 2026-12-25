@@ -84,7 +84,7 @@ export class Sound {
     this.echo = new GainNode(ctx, { gain: 0.2 });
     this.dry.connect(this.echo).connect(new ConvolverNode(ctx, { buffer: space })).connect(this.muffle);
 
-    this.motor = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1200, Q: 0.4 }); this.motor.connect(this.dry); this.bike = new Motor(ctx, this.dry); this.road = this.loop(this.hiss, 260); this.jet = this.loop(this.hiss, 1600);
+    this.motor = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1200, Q: 0.4 }); this.motor.connect(this.dry); this.bike = new Motor(ctx, this.dry, read('bike.ogg')); this.road = this.loop(this.hiss, 260); this.jet = this.loop(this.hiss, 1600);
     this.scrape = this.loop(this.hiss, 700); this.whirr = this.loop(this.hiss, 480); this.rumble = this.loop(this.hiss, 190); this.chop = this.loop(this.hiss, 420);
     // The blades cut the air: thirteen soft beats a second.
     const beat = new GainNode(ctx, { gain: 0.45 }), pulse = new OscillatorNode(ctx, { type: 'triangle', frequency: 13 });
