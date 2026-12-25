@@ -1,8 +1,12 @@
-<img src="public/logo.svg" alt="VOIDRUSH" width="420">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/logo.svg">
+  <img src=".github/pictures/logo-dark.svg" alt="VOIDRUSH" width="420">
+</picture>
 
 A first-person parkour runner without an end. Rooftops, a supercar, a wingsuit, a forest and a rally bike, in one run, in the browser or on Windows.
 
 ![A jump between the roofs](.github/pictures/city.jpg)
+
 | | |
 | --- | --- |
 | ![The supercar at night in the rain](.github/pictures/car.jpg) | ![The rally bike in the forest](.github/pictures/bike.jpg) |
