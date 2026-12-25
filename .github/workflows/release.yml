@@ -1,0 +1,37 @@
+name: Release
+# Started by hand: takes the Windows game that the pipeline "Game" has tested and built, and prepares it as a draft that the owner publishes.
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Version, for example v1.0.0', required: true, type: string }
+      run: { description: 'Number of the finished run of the pipeline Game', required: true, type: string }
+permissions: {}
+concurrency: { group: release }
+
+jobs:
+  draft:
+    name: Prepare the download
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write      # makes the draft
+      actions: read        # reads the finished build
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - name: Only a tested build of main
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '[.path, .event, .head_branch, .conclusion] | join(" ")' | tee what
+          [ "$(cat what)" = ".github/workflows/ci.yml push main success" ]
+          echo "SHA=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)" >> "$GITHUB_ENV"
+      - name: Fetch it and check its signature
+        run: |
+          gh run download "$RUN" -n VOIDRUSH-windows
+          gh attestation verify VOIDRUSH-windows.zip -R "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/ci.yml" --source-digest "$SHA"
+          sha256sum VOIDRUSH-windows.zip
+      - run: gh release create "$VERSION" VOIDRUSH-windows.zip --draft --target "$SHA" --title "VOIDRUSH ${VERSION#v}" --notes "SHA-256 $(sha256sum VOIDRUSH-windows.zip | cut -d' ' -f1)"
