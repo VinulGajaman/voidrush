@@ -90,7 +90,7 @@ describe('sharpness that follows the speed of the PC', () => {
   });
   it('goes to the size that fits at once when far too slow, and begins where it ended last time', () => {
     const a = new Adapt(); expect(run(a, () => 30, 0.6)).toBe(1); expect(a.scale).toBe(STEPS[0]);
-    const b = new Adapt(); expect(run(b, () => 14.5, 0.6)).toBe(1); expect(b.scale).toBe(0.85);
+    const b = new Adapt(); expect(run(b, () => 14.2, 0.6)).toBe(1); expect(b.scale).toBe(0.85);
     expect(new Adapt(2).scale).toBe(STEPS[2]); expect(new Adapt(NaN).scale).toBe(STEPS[0]); expect(new Adapt(99).scale).toBe(1);
   });
   it('stays clear on a fast screen: it only becomes a blur when it would fall under 60 pictures a second', () => {
@@ -109,6 +109,16 @@ describe('sharpness that follows the speed of the PC', () => {
       expect(run(c, ms, 300), `${share} ${full}`).toBeLessThanOrEqual(6);
       if (full < 9) expect(c.scale, `${share} ${full}`).toBe(1);
     }
+  });
+  it('forgets a disturbance: the picture is soon sharp again', () => {
+    const wood = (a: Adapt) => 10 * (0.71 + 0.29 * a.scale ** 2);
+    // Another program takes the card for a moment.
+    const a = new Adapt(5, 11.15); run(a, () => wood(a), 10); run(a, () => wood(a) * 1.6, 0.5); run(a, () => wood(a), 60); expect(a.scale).toBe(1);
+    // Many heavy spots in a row, then a quiet wood.
+    const b = new Adapt(5, 11.15); for (let i = 0; i < 8; i++) { run(b, () => wood(b) * 1.6, 3); run(b, () => wood(b), 27); }
+    run(b, () => wood(b), 150); expect(b.scale).toBe(1);
+    // What was remembered from last time is no reason to stay there.
+    const c = new Adapt(4, 11.15); run(c, () => wood(c), 30); expect(c.scale).toBe(1);
   });
   it('never lets a clear picture stumble: the limit fits the beat of every screen', () => {
     for (const hz of [60, 75, 90, 100, 120, 144, 165, 170, 240]) { const beat = 1000 / hz, most = Math.max(budgetOf(beat), slowestOf(beat)); expect(1000 / (Math.ceil(most / beat - 1e-9) * beat), String(hz)).toBeGreaterThanOrEqual(55 - 1e-6); }
