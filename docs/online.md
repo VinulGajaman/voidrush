@@ -1,7 +1,7 @@
 # Putting VOIDRUSH online
 
 The game goes to **Cloudflare**: a Worker with static files (the game) and a D1 database (names and best runs).
-Nothing here has been created yet. Every step below needs the owner's own Cloudflare account and OK.
+Online since 25 December 2026: https://voidrush.vinul.workers.dev. To publish a newer version: `npm run web`, then `npx wrangler deploy`.
 
 ## What is ready
 
@@ -13,7 +13,7 @@ Nothing here has been created yet. Every step below needs the owner's own Cloudf
 | The settings for Cloudflare | `wrangler.jsonc` |
 | Trying it all on this computer | `npm run web`, then `node server/local.mjs`, then open http://localhost:8790 |
 
-## Steps
+## Steps (done; here for a new start)
 
 1. Make a free Cloudflare account (the owner does this).
 2. `npx wrangler login` opens the browser to sign in.

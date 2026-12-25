@@ -7,4 +7,4 @@ export const MAKER = {
 };
 
 /** Where the leaderboard lives, for the .exe: the address of the web game, for example https://voidrush.….workers.dev. Empty: only the own runs are listed. */
-export const ONLINE = '';
+export const ONLINE = 'https://voidrush.vinul.workers.dev';

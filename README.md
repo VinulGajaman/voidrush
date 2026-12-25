@@ -14,7 +14,7 @@ A first-person parkour runner without an end. Rooftops, a supercar, a wingsuit, 
 
 ## Play
 
-**Play link: coming soon.** It needs a computer with a keyboard, and Chrome or Edge.
+**[Play it in the browser](https://voidrush.vinul.workers.dev)**, free and without an account. It needs a computer with a keyboard, and Chrome or Edge. The first start takes a little longer, because about 50 MB have to be loaded.
 
 ## Start it from the code
 
