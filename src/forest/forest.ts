@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BikeShow } from '../bike/show';
 import { Saddle } from '../bike/saddle';
 import { STAND } from '../bike/track';
-import { loadForest, type ForestArt } from './art';
+import type { ForestArt } from './art';
 import { Falls } from './falls';
 import { Moments } from './moments';
 import { Lanterns } from './lanterns';
@@ -35,7 +35,6 @@ export class Forest {
   puddle(x: number, s: number) { if (!this.shape) return 0; const u = x - this.shape.mid(s), wide = this.shape.dirt(s) ? 3.7 : 2.2; return Math.max(this.shape.puddle(u, s), Math.abs(u) < wide ? 0.55 * rainPool(x, s) : 0); }
   readonly bike: BikeShow; readonly saddle: Saddle; readonly life: Life; private lanterns: Lanterns; readonly moments: Moments;
   private tree: Mesh; private creeper: Mesh; private was = T3.uniform(new Matrix4()); private turn = new Matrix4();
-  static async load(progress: (part: number) => void) { return loadForest(progress); }
 
   constructor(scene: Scene, art: ForestArt, private stunts: Stunts, private areas: Areas) {
     this.group.name = 'forest'; scene.add(this.group); this.bike = new BikeShow(this.group as unknown as Scene, art.bike); this.saddle = new Saddle(this.bike);

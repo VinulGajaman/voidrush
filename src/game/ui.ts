@@ -204,8 +204,9 @@ export class Ui {
       <fieldset><legend>World</legend>${graphics}${slider('light', 'Brightness', 1.5, 0.7)}${weather}${box('slowMotion', 'Slow motion')}${box('lens', 'Water and mud on the screen')}</fieldset>
       <fieldset><legend>Camera</legend>${slider('look', 'Mouse speed', 3)}${slider('shake', 'Shake')}${slider('bob', 'Head bob')}${slider('roll', 'Lean')}${box('calmFlips', 'Calm flips, the view stays level')}</fieldset></form>${BACK}`);
   }
-  loading(part: number) {
-    this.cover.querySelector<HTMLElement>('i')!.style.transform = `scaleX(${part})`;
+  /** `glide`: seconds in which the bar goes there by itself, also while the game itself is busy and cannot move it. */
+  loading(part: number, glide = 0) {
+    const bar = this.cover.querySelector<HTMLElement>('i')!.style; bar.transition = `transform ${glide || 0.25}s ${glide ? 'cubic-bezier(0.1, 0.5, 0.5, 1)' : 'ease-out'}`; bar.transform = `scaleX(${part})`;
   }
   /** Everything goes dark while another place is made ready. */
   travel(on: boolean) { this.cover.hidden = !on; if (on) { this.clear(); this.hud.hidden = true; this.loading(0); } }

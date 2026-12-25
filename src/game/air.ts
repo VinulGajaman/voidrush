@@ -1,7 +1,8 @@
 import { setHeaven } from '../car/mirror';
-import { BackSide, Color, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, PMREMGenerator, SphereGeometry, Vector3, Quaternion, type DataTexture, type PerspectiveCamera, type Scene, type WebGPURenderer } from 'three/webgpu';
+import { BackSide, Color, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, PMREMGenerator, SphereGeometry, Vector3, Quaternion, DataTexture, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, RepeatWrapping, type CubeRenderTarget, type PerspectiveCamera, type Scene, type WebGPURenderer } from 'three/webgpu';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import type { Art } from './assets';
+import type { Builder } from './build';
 import { LAYER } from './layers';
 import { inMirror } from './mirror';
 import { power } from './power';
@@ -47,6 +48,17 @@ const softEdges = (most: number): N => Fn(({ depthTexture, shadowCoord, shadow }
 });
 
 /** Sky, sun, shadows and haze. */
+/**
+ * The light of the sky is worked out once from its photo. The programs for it take the graphics card's compiler some seconds, in which the
+ * whole page stood still. Here they are built on an empty photo while the files are still on their way; afterwards they are only used.
+ */
+let light: { make: PMREMGenerator; into: CubeRenderTarget } | null = null;
+export async function readySky(renderer: WebGPURenderer, builder: Builder) {
+  const empty = new DataTexture(new Uint16Array(1024 * 512 * 4), 1024, 512); empty.type = HalfFloatType; empty.colorSpace = LinearSRGBColorSpace; empty.mapping = EquirectangularReflectionMapping;
+  empty.wrapS = RepeatWrapping; empty.minFilter = LinearMipmapLinearFilter; empty.magFilter = LinearFilter; empty.generateMipmaps = true; empty.flipY = true; empty.needsUpdate = true;
+  builder.start(); const make = new PMREMGenerator(renderer), into = make.fromEquirectangular(empty); await builder.stop(); empty.dispose(); light = { make, into };
+}
+
 export class Air {
   readonly sun = new DirectionalLight();
   private dome: Mesh;
@@ -61,10 +73,10 @@ export class Air {
     // The photo is turned so that its sun stands where the sunlight comes from.
     const here = Math.atan2(-Math.cos(PHOTO_SIDE), -Math.sin(PHOTO_SIDE)) / (2 * Math.PI) + 0.5, by = art.sun.x - here;
     turn(art.env, by);
-    const make = new PMREMGenerator(renderer);
+    const { make, into } = light ?? { make: new PMREMGenerator(renderer), into: null }; light = null;
     // The photo gives the light of a clear sky its shape; under clouds the light comes evenly from everywhere.
     const upward: N = T3.normalWorld.y.mul(0.3).add(0.7);
-    const heaven: N = T3.pmremTexture(make.fromEquirectangular(art.env).texture).mul(mood.dome).add(mood.even.mul(upward)).add(vec3(0.5, 0.56, 0.7).mul(now.flash));
+    const heaven: N = T3.pmremTexture(make.fromEquirectangular(art.env, into).texture).mul(mood.dome).add(mood.even.mul(upward)).add(vec3(0.5, 0.56, 0.7).mul(now.flash));
     (scene as unknown as { environmentNode: N }).environmentNode = heaven; setHeaven(heaven); scene.environmentIntensity = 0.42;
 
     const round = (d: N) => vec2(atan(d.z, d.x).div(2 * Math.PI).add(0.5), asin(d.y.clamp(-1, 1)).div(Math.PI).add(0.5));

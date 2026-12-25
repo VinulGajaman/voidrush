@@ -35,6 +35,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070a; col
 #cover p { margin: 0; font-weight: 300; font-size: clamp(18px, 2.8vh, 30px); display: none; }
 .asks #cover { cursor: pointer; } .asks #cover .bar { display: none; } .asks #cover p { display: block; animation: asks 2.4s ease-in-out infinite; }
 @keyframes asks { 50% { opacity: 0.45; } }
+/* In a run the mouse turns the head; there is nothing to point at. */
+body.run, body.run * { cursor: none; }
 #cinema { cursor: none; transition: opacity 0.35s; }
 #cinema.leaving { opacity: 0; transition: opacity 0.35s; }
 #cinema video { width: 100%; height: 100%; object-fit: cover; display: block; }

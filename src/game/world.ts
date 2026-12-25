@@ -28,6 +28,7 @@ import type { MapName } from '../sim/course';
 import { W } from '../sim/pieces';
 import type { Passage } from './passage';
 import type { Forest } from '../forest/forest';
+import type { ForestArt } from '../forest/art';
 import { KIND, KIT, kitMaterial, markMaterial, roofMaterial, roofShape, thingMaterial } from './materials';
 import { Surface, T3, bend, f1, noise, shared, stillVelocity, trackCamera } from './surface';
 const { attribute, positionLocal, sin, texture, uv, vec2, vec3, mix, step, normalWorldGeometry } = T3;
@@ -73,9 +74,14 @@ export class World {
 
   /** Which of the worlds is shown, and what only one of them has. */
   map: MapName = 'city'; forest: Forest | null = null; passage: Passage | null = null; private town = new Group();
+  private wood: Promise<[typeof import('../forest/forest'), typeof import('./passage'), ForestArt]> | null = null; private part = 0; private heard: (part: number) => void = () => {};
+  /** Fetches what only the forest needs, while the player still looks at something else. What did not arrive is asked for again the next time. */
+  ahead() {
+    return this.wood ??= Promise.all([import('../forest/forest'), import('./passage'), import('../forest/art').then((m) => m.loadForest((part) => { this.part = part; this.heard(part); }))]).catch((e: unknown) => { this.wood = null; this.part = 0; throw e; });
+  }
   /** Goes to a world; the forest is fetched when somebody goes there for the first time. */
   async enter(map: MapName, progress: (part: number) => void) {
-    if (map === 'forest' && !this.forest) { const { Forest } = await import('../forest/forest'); const wood = await Forest.load(progress), { Passage } = await import('./passage'); this.forest = new Forest(this.scene, wood, this.stunts, this.areas); this.passage = new Passage(this.scene, this.art, wood); }
+    if (map === 'forest' && !this.forest) { this.heard = progress; progress(this.part); const [{ Forest }, { Passage }, wood] = await this.ahead(); this.forest = new Forest(this.scene, wood, this.stunts, this.areas); this.passage = new Passage(this.scene, this.art, wood); }
     this.map = map; this.weather.wild = map === 'forest'; this.reveal();
   }
 

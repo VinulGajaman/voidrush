@@ -12,6 +12,8 @@ export class Controls {
   get back() { return this.held.has('KeyB') || this.held.has('Mouse1'); }
   /** At the wheel and in the air the keys work as long as they are held. */
   driving = false;
+  /** A run is going on: the mouse belongs to the game. */
+  free = false;
   onKey: (code: string) => void = () => {};
   private held = new Set<string>();
   /** The side that was pressed last. Whoever changes from one key to the other has both down for a moment: then the new one counts. */
@@ -34,8 +36,9 @@ export class Controls {
     canvas.addEventListener('mousedown', (e) => { if (e.button === 1) { e.preventDefault(); this.held.add('Mouse1'); } });
     addEventListener('mouseup', (e) => { if (e.button === 1) this.held.delete('Mouse1'); });
     addEventListener('blur', () => this.clear());
-    canvas.addEventListener('mousemove', (e) => {
-      if (document.pointerLockElement !== canvas) return;
+    // Should the browser keep the mouse for itself, looking round still works as far as the window goes.
+    addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement !== canvas && !this.free) return;
       this.lookX += e.movementX;
       this.lookY += e.movementY;
     });

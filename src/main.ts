@@ -2,7 +2,6 @@ import { shared } from './game/surface';
 import { type Camera, GPUTimer, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { Adapt, Beat, budgetOf } from './game/adapt';
 import { Builder } from './game/build';
-import { PACKED } from './game/files';
 import { loadArt, type Art } from './game/assets';
 import { Picture } from './game/picture';
 import { Mirror } from './game/mirror';
@@ -24,6 +23,7 @@ import { Seat } from './car/seat';
 import { Bot } from './sim/bot';
 import { Course, type CourseOptions, type MapName } from './sim/course';
 import { Runner } from './sim/runner';
+import { readySky } from './game/air';
 import { sky } from './game/weather';
 import { TimeFlow } from './sim/timeflow';
 import type { SimEvent } from './sim/types';
@@ -273,10 +273,12 @@ async function main() {
   renderer.shadowMap.type = PCFShadowMap;
   await renderer.init();
 
+  const cinema = new Cinema(), films = !query.size || query.has('cinema'), builder = new Builder(renderer);
   let art: Art;
   ui.loading(0);
   try {
-    art = await loadArt((part) => ui.loading(part * 0.7));
+    // While the files are on their way, the slowest programs are built already.
+    const light = readySky(renderer, builder); art = await loadArt((part) => ui.loading(part * 0.7)); if (films) void cinema.prepare('film/open.mp4').catch(() => {}); await light;
   } catch (e) {
     missing(e);
     return;
@@ -290,7 +292,7 @@ async function main() {
   game.onTravel = (dt, x, y, z) => { if (Math.abs(z) < 60) picture.lens.move(dt, game.camera, x, y, z); };
   // The size that fitted last time is where the next start begins.
   const adapt = new Adapt(query.size && !query.has('trace') ? undefined : settings.scale), beat = new Beat().listen(); if (!adapt.highest) picture.setScale(adapt.scale);
-  let state: State = 'title'; const cinema = new Cinema();
+  let state: State = 'title';
   // &weather=<name>: only this one; &weather=auto,<seconds>: so long after morning.
   const [asked, since] = (query.get('weather') ?? (query.size ? 'evening' : settings.weather)).split(',');
   game.world.weather.choose(asked, true);
@@ -311,30 +313,38 @@ async function main() {
   game.begin(Number(query.get('seed') ?? 4), true);
   game.frame(0, controls);
   ui.loading(0.75);
-  const device = (renderer.backend as unknown as { device: GPUDevice }).device, made = new Set<string>(), builder = new Builder(renderer);
+  const device = (renderer.backend as unknown as { device: GPUDevice }).device, made = new Set<string>(), reached = new Map<MapName, number>();
+  /** The film ends, and what is made ready behind it has to make room for the menu; it goes on from there when it is needed. */
+  let leave = false, left = new Promise<void>(() => {}), behind = false;
   /** A few hidden seconds of play, so that nothing is left to prepare once the picture is shown. */
   const warm = async (from: number, seed: number) => {
-    builder.start();
+    const map = game.world.map, first = reached.get(map) ?? 0, part = 1 - from; builder.start();
+    ui.loading(from + part * 0.42, 6); await new Promise((go) => setTimeout(go, 40));
     for (let i = 0; i < 300; i++) {
       game.frame(1 / 60, controls);
-      if (i > 6 && i % 5) continue;
+      if (i > 6 && (i % 5 || i < first)) continue;
       if (i < 6) { game.world.look(game.camera, 0, true); game.world.showAll(game.scene); game.guard.showAll(); game.body.wings.showAll(); }
       picture.lens.update(game.camera.aspect);
       game.reflect(1 / 60, i < 30);
       picture.render(1 / 60, game.head.rush, game.jumped);
-      if (i < 30) await builder.ready(); await device.queue.onSubmittedWorkDone();
-      if (i % 25 === 0) { ui.loading(from + (1 - from) * (i / 300)); await new Promise((go) => setTimeout(go)); }
+      // Half of the way is the programs of the first pictures, the other half the pictures after them.
+      if (i < 30) await Promise.race([builder.ready((k) => { if (i === 0) ui.loading(from + part * (0.42 + 0.08 * k)); }), left]); await device.queue.onSubmittedWorkDone();
+      if (i >= 6) ui.loading(from + part * (0.5 + 0.5 * (i / 300)));
+      if (leave) { reached.set(map, i); builder.leave(); return; }
+      // Behind the film nobody is in a hurry, but the film has to stay smooth.
+      if (behind || i % 25 === 0) await new Promise((go) => setTimeout(go, behind ? 8 : 0));
     }
-    await builder.stop(); made.add(game.world.map); picture.lens.reset();
+    await Promise.race([builder.stop(), left]); if (leave) { reached.set(map, 299); builder.leave(); return; }
+    made.add(map); picture.lens.reset();
     game.begin(seed, true);
   };
   /** With both worlds there, the passage between them has to be drawn once in the town as well: its shadows are other programs there. */
   const join = async () => {
     if (made.has('both')) return; await game.world.enter('city', () => {}); game.begin(4, true); builder.start();
-    for (let i = 0; i < 8; i++) { game.frame(1 / 60, controls); game.world.look(game.camera, 0, true); game.world.showAll(game.scene); game.reflect(1 / 60, true); picture.render(1 / 60, 0, true); await builder.ready(); await device.queue.onSubmittedWorkDone(); }
+    for (let i = 0; i < 8; i++) { game.frame(1 / 60, controls); game.world.look(game.camera, 0, true); game.world.showAll(game.scene); game.reflect(1 / 60, true); picture.render(1 / 60, 0, true); await Promise.race([builder.ready(), left]); await device.queue.onSubmittedWorkDone(); if (leave) { builder.leave(); return; } }
     await builder.stop(); made.add('both'); picture.lens.reset(); game.begin(4, true);
   };
-  await warm(0.85, Number(query.get('seed') ?? 4));
+  await warm(0.75, Number(query.get('seed') ?? 4));
   game.world.weather.choose(asked, true);
   if (since) game.world.weather.skip(Number(since));
   game.begin(Number(query.get('seed') ?? 4), true);
@@ -350,19 +360,23 @@ async function main() {
     return;
   }
 
-  const films = !query.size || query.has('cinema');
   let night = films ? 1 : 0, opened = false, before: State = 'title', overFor = 0, last = performance.now(), lost = false;
   // A moment later, because the Escape press that continues the game would also release the mouse again.
   // It can be refused; the game works without it.
-  const grabMouse = () => setTimeout(() => {
-    if (state === 'play') Promise.resolve(canvas.requestPointerLock()).catch(() => {});
-  }, 250);
+  // Browsers give the mouse only to somebody who has just clicked or pressed a key, and going to the whole screen uses that up. So it is asked
+  // for first of all, before the whole screen and the loading, and now and then again; if it is still refused, the next click asks once more.
+  let asking = 0;
+  const grabMouse = (more = 5) => { clearTimeout(asking); asking = window.setTimeout(() => {
+    if ((state !== 'play' && state !== 'travel') || document.pointerLockElement) return;
+    Promise.resolve(canvas.requestPointerLock()).catch(() => { if (more) grabMouse(more - 1); });
+  }, more === 5 ? 250 : 500); };
+  addEventListener('pointerdown', () => { if (state === 'play' && !document.pointerLockElement) grabMouse(); });
   // In a browser the whole screen belongs to the game: Chrome shows pictures more evenly there. The .exe already has it.
-  const wide = () => { if (!window.shell && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); };
+  const wide = (mouse = true) => { if (mouse && !document.pointerLockElement) try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch { /* It is asked for again. */ } if (!window.shell && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); };
   /** The film of how it began. Everything for the run is made ready behind it, so that one goes over into the other. */
   const watch = async () => {
     if (state === 'film') return;
-    state = 'film'; wide(); ui.clear(); ui.bare(true); controls.clear(); game.sound.quiet();
+    state = 'film'; wide(false); ui.clear(); ui.bare(true); controls.clear(); game.sound.quiet();
     await cinema.play('film/film.mp4', settings.volume, () => {
       game.world.weather.choose('evening', true); game.begin((Math.random() * 2 ** 31) | 0, false); game.frame(0, controls); picture.lens.reset(); picture.render(1 / 60, 0, true);
     });
@@ -371,10 +385,12 @@ async function main() {
     ui.newRun(); ui.clear(); last = performance.now(); state = 'play'; grabMouse();
   };
   /** Fetches a world and makes everything in it ready, once. */
-  const ready = async (to: MapName, from = 0) => {
-    await game.world.enter(to, (part) => ui.loading(from + 0.25 * part)); if (made.has(to)) return;
-    game.world.weather.choose(settings.weather, true); game.begin(4, true); game.frame(0, controls); await warm(from + 0.25, 4);
+  const ready = async (to: MapName) => {
+    await game.world.enter(to, (part) => ui.loading(0.4 * part)); if (made.has(to)) return;
+    game.world.weather.choose(settings.weather, true); game.begin(4, true); game.frame(0, controls); await warm(0.4, 4);
   };
+  /** Both worlds and the passage between them. */
+  const readyAll = async () => { for (const to of ['forest', 'city'] as const) if (!made.has(to)) { await ready(to); if (leave) return; } await join(); };
   /** What Start and Run again begin: a run through both worlds, or in the one that is shown. */
   let both = false;
   /** The first pictures of a run in the forest take longer, because everything near is planted anew. They pass in the dark. */
@@ -405,9 +421,9 @@ async function main() {
   const travel = async (to: MapName | 'both') => {
     if (state === 'travel') return; both = to === 'both';
     if (to === 'both' ? !made.has('both') : game.world.map !== to) {
-      state = 'travel'; wide(); game.sound.quiet(); ui.travel(true);
+      state = 'travel'; wide(); grabMouse(); game.sound.quiet(); ui.travel(true);
       await new Promise((go) => setTimeout(go, 60));
-      try { if (to === 'both') { if (!made.has('forest')) await ready('forest'); await ready('city'); await join(); } else await ready(to); } catch (e) { missing(e); return; }
+      try { if (to === 'both') await readyAll(); else await ready(to); } catch (e) { document.exitPointerLock(); state = 'title'; missing(e); return; }
       game.world.weather.choose(settings.weather, true); if (to !== 'both') { settings.map = to; saveSettings(); } ui.travel(false); last = performance.now(); state = 'title'; night = 1;
     }
     start();
@@ -421,7 +437,7 @@ async function main() {
     ui.paused();
   };
   const resume = () => {
-    wide();
+    wide(false);
     controls.clear();
     ui.clear();
     state = 'play';
@@ -466,7 +482,7 @@ async function main() {
   addEventListener('blur', pause);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pause(); });
-  renderer.onDeviceLost = () => { lost = true; power.gaveUp(); ui.message('The graphics card stopped', 'Your best runs are safe. Start the game again to go on.', ['reload', 'Start again']); };
+  renderer.onDeviceLost = () => { lost = true; power.gaveUp(); document.exitPointerLock(); ui.message('The graphics card stopped', 'Your best runs are safe. Start the game again to go on.', ['reload', 'Start again']); };
 
   const timer = new GPUTimer(renderer);
   let gpu = 6;
@@ -480,16 +496,22 @@ async function main() {
   const snaps = (query.get('snap') ?? '').split(',').filter(Boolean).map(Number); let shots = 0;
   const programs = (renderer as unknown as { _pipelines: { caches: Map<string, unknown> } })._pipelines.caches;
   // The name first, then the menu comes out of the dark. Nothing of the loading is ever seen.
-  if (films) { state = 'film'; await cinema.play('film/open.mp4', settings.volume, () => ui.ready()); state = 'title'; } else ui.ready();
+  // Behind the film the other world is made ready as far as it goes, so that nobody has to wait for it after the menu.
+  if (films) {
+    state = 'film'; let free = () => {}; left = new Promise((go) => { free = go; });
+    const work = (async () => { try { await Promise.race([game.world.ahead(), left]); if (leave) return; behind = true; await readyAll(); } catch { /* It is asked for again when it is needed. */ } })();
+    await cinema.play('film/open.mp4', settings.volume, () => ui.ready()); leave = true; free(); await work;
+    leave = behind = false; left = new Promise(() => {}); ui.ready(); state = 'title';
+    await game.world.enter(place, () => {}); game.world.weather.choose(asked, true); game.begin(Number(query.get('seed') ?? 4), true); picture.lens.reset();
+  } else ui.ready();
   ui.title();
   if (films) { if (INTRO) cinema.prepare('film/film.mp4'); ui.dark(1); }
-  // In the browser the forest comes over the line while one still looks at the menu.
-  if (PACKED) void import('./forest/art').then((m) => m.fetchAhead());
   // &trace=…&self=<seed>: the self-driver plays the game itself, with all that a player sees.
   if (tracing && query.has('self')) { game.only = query.get('only')?.split(','); game.begin(Number(query.get('self')), true); game.seat.tour = false; ui.newRun(); ui.clear(); await settle(); }
   adapt.budget = budgetOf(beat.find()); if (query.has('trace')) console.info('budget', adapt.budget.toFixed(2));
   last = performance.now();
   renderer.setAnimationLoop(() => {
+    const run = state === 'play' || state === 'travel'; if (run !== controls.free) { controls.free = run; document.body.classList.toggle('run', run); }
     const now = performance.now(), dt = (now - last) / 1000;
     // Behind a page the picture is a blur: half as many of it leave the page itself quick.
     if (page && dt < 0.028 && night === 0) return;
