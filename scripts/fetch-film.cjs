@@ -1,7 +1,7 @@
 // Fetches the CC0 sky and surfaces for the intro film from Poly Haven into art/source/film.
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', 'art', 'source', 'film'), headers = { 'User-Agent': 'asset-fetch' };
-const save = async (url, name) => { const f = path.join(ROOT, name); if (fs.existsSync(f)) return; const r = await fetch(url, { headers }); if (!r.ok) throw Error(r.status + ' ' + url); fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); console.log(name, fs.statSync(f).size); };
+const save = async (url, name) => { const f = path.join(ROOT, name); if (fs.existsSync(f)) return; const r = await fetch(url, { headers }); if (!r.ok) throw Error(r.status + ' ' + url); const data = Buffer.from(await r.arrayBuffer()); fs.writeFileSync(f, data, { flag: 'wx' }); console.log(name, data.length); };
 (async () => {
   fs.mkdirSync(ROOT, { recursive: true });
   const list = async (id) => (await fetch('https://api.polyhaven.com/files/' + id, { headers })).json();

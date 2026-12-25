@@ -24,7 +24,7 @@ export async function reel(game: Game, renderer: WebGPURenderer, look: Picture, 
     game.only = areas === '-' ? undefined : areas.split(','); game.world.weather.choose(weather, true);
     game.seat.outside = words.includes('outside'); game.begin(Number(seed), true); if (game.bot) game.bot.habit = (/flip|dive/.exec(words)?.[0] ?? null) as Bot['habit'];
     const pace = Number(/x([\d.]+)/.exec(words ?? '')?.[1] ?? 1);   // x0.4: a high-speed camera, 40 % of the speed
-    let n = -1, wrong = ''; const start = Number(from), begun = start === start ? () => game.runner.s >= start : () => (states[from] ?? ((r: Game['runner']) => r.mode === from))(game.runner);
+    let n = -1, wrong = ''; const start = Number(from), begun = start === start ? () => game.runner.s >= start : () => (Object.hasOwn(states, from) ? states[from] : (r: Game['runner']) => r.mode === from)(game.runner);
     game.onEvent = (e) => { if (n >= 0) { const what = e as { type: string; what?: string; k?: number; x?: number }; events.push([n, what.type + (what.what ? ':' + what.what : ''), +(what.k ?? 0).toFixed(2), +(what.x ?? 0).toFixed(1)]); } };
     const film = new VideoEncoder({ output: (c) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); bits.push(b); }, error: (e) => { wrong = String(e); } });
     film.configure({ codec: 'avc1.640034', width: 1920, height: 1080, framerate: FPS, bitrate: 90e6, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware', avc: { format: 'annexb' } });

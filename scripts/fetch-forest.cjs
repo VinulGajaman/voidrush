@@ -11,7 +11,7 @@ async function save(url, file, md5) {
   const r = await fetch(url, { headers }); if (!r.ok) throw Error(`${r.status} ${url}`);
   const data = Buffer.from(await r.arrayBuffer());
   if (md5 && crypto.createHash('md5').update(data).digest('hex') !== md5) throw Error('damaged download: ' + url);
-  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); return data.length;
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data, { flag: 'wx' }); return data.length;
 }
 // The shapes of the leaves are kept apart from the models.
 const SHAPES = { fern_02: 'Alpha', shrub_02: 'Alpha', shrub_04: 'Alpha', weed_plant_02: 'Alpha', periwinkle_plant: 'opacity', grass_medium_01: 'Alpha', moss_01: 'Alpha', nettle_plant: 'Alpha', island_tree_01: 'leaves_alpha', tree_small_02: 'leaves_alpha', fir_tree_01: 'twig_alpha' };

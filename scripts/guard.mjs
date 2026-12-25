@@ -1,5 +1,5 @@
 // Looks at what people will get: node scripts/guard.mjs <built folder> [folder with the .exe]. Stops the pipeline when something is not safe.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { FuseV1Options as F, FuseState, getCurrentFuseWire } from '@electron/fuses';
 import { extractFile, listPackage } from '@electron/asar';
@@ -11,10 +11,10 @@ const SECRET = [[/[A-Z]:[\\/]+(?:Users|Vinul)[\\/]/i, 'a folder of the maker\'s 
 
 let bytes = 0; const files = walk(dir);
 for (const f of files) {
-  const name = relative(dir, f), size = statSync(f).size; bytes += size;
+  const name = relative(dir, f), data = readFileSync(f), size = data.length; bytes += size;
   if (!KINDS.has(extname(f)) && name !== '_headers') wrong.push(`${name}: this kind of file does not belong in the game`);
   if (size > 25 * 2 ** 20) wrong.push(`${name}: more than 25 MB, Cloudflare refuses it`);
-  const text = readFileSync(f, 'latin1'); for (const [what, says] of SECRET) if (what.test(text)) wrong.push(`${name}: holds ${says}`);
+  const text = data.toString('latin1'); for (const [what, says] of SECRET) if (what.test(text)) wrong.push(`${name}: holds ${says}`);
 }
 const page = readFileSync(join(dir, 'index.html'), 'utf8'), rule = /Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1] ?? '';
 for (const need of ["default-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'"]) if (!rule.includes(need)) wrong.push(`index.html: the page rule ${need} is missing`);

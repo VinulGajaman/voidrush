@@ -15,7 +15,7 @@ async function save(url, file, md5) {
   const data = Buffer.from(await r.arrayBuffer());
   if (md5 && crypto.createHash('md5').update(data).digest('hex') !== md5) throw Error('damaged download: ' + url);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, data);
+  fs.writeFileSync(file, data, { flag: 'wx' });
   return data.length;
 }
 

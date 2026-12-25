@@ -1,6 +1,6 @@
 // Tries the web game together with its server on this computer: npm run web && node server/local.mjs, then http://localhost:8790
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { database } from './local-db.mjs';
@@ -17,6 +17,6 @@ createServer(async (req, res) => {
   }
   let path; try { path = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end('Not understood'); return; }
   const file = normalize(join(ROOT, path === '/' ? '/index.html' : path));
-  if (!file.startsWith(ROOT + sep) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end('Not found'); return; }
-  res.writeHead(200, { 'cache-control': url.pathname.startsWith('/art/') ? 'max-age=600' : 'no-cache', 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+  let data; try { if (!file.startsWith(ROOT + sep)) throw 0; data = readFileSync(file); } catch { res.writeHead(404).end('Not found'); return; }
+  res.writeHead(200, { 'cache-control': path.startsWith('/art/') ? 'max-age=600' : 'no-cache', 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(data);
 }).listen(PORT, '127.0.0.1', () => console.log(`http://localhost:${PORT}`));

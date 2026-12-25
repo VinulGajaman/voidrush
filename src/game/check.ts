@@ -174,7 +174,7 @@ async function film(game: Game, look: Picture, controls: Controls, query: URLSea
   game.begin(Number(query.get('seed') ?? 4), true); habit(game, query); if (query.has('open')) game.open(); if (query.has('follow')) game.follow();
   // &caught: from here on the guard is as close as he can be.
   if (query.has('caught')) game.catching = true;
-  const state = query.get('when'), when = state ? STATES[state] ?? ((r: Game['runner']) => r.mode === state) : undefined; let waits = !!when;
+  const state = query.get('when'), when = state ? (Object.hasOwn(STATES, state) ? STATES[state] : (r: Game['runner']) => r.mode === state) : undefined; let waits = !!when;
   let next = -1, n = 0, film_t = 0;
   const notes: string[] = [];
   // &wheel=<radians>: the steering wheel goes slowly from side to side, as far as this, whatever the car does.
