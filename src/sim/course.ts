@@ -1,5 +1,5 @@
 import { WOODS } from './woods';
-import { PLAIN, RECIPES, RISE, START, W, pickBy, type Pick, type Recipe } from './pieces';
+import { FIRST_STEPS, PLAIN, RECIPES, RISE, START, W, pickBy, type Pick, type Recipe } from './pieces';
 import { randomFrom } from './random';
 import { LAST, ROOF, Road, type SceneName } from '../car/road';
 import { cruiseAt, hardAt } from './tuning';
@@ -19,6 +19,8 @@ export interface Placed extends Solids {
   cues: readonly Cue[];
   /** Left and right are swapped. */
   mirrored: boolean;
+  /** Part of the first stretch of the first run, where everything is taught. */
+  school?: boolean;
   zips: readonly Zip[];
   panes: readonly Pane[];
   ride?: Ride;
@@ -86,6 +88,8 @@ export interface CourseOptions {
   visit?: number;
   /** For checks: the visit ends after so many metres, ride or not. */
   stay?: number;
+  /** These areas first, in their middle form and with nothing beside the way: for somebody who still has to learn it. */
+  school?: string[];
   /** No cars and no flights at all. */
   walk?: boolean;
 }
@@ -125,7 +129,7 @@ export class Course implements Solids {
     this.map = options.map ?? 'city'; this.recipes = this.map === 'forest' ? WOODS : RECIPES;
     this.random = randomFrom(seed); this.pick = options.plain ? PLAIN : pickBy(this.random); this.driveAt = options.drive ?? DRIVE_AT; this.flyAt = options.fly ?? FLY_AT * (1 + 0.5 * randomFrom(seed + 77)());
     if (options.stay) this.leaveAt = (options.from?.s ?? 0) + options.stay;
-    const from = options.from; if (from) { this.entry = { s: from.s, y: from.y }; this.endS = from.s; this.endY = this.base = from.y; this.add(tunnel(this.map, false), 8); } else this.add(START, 8);
+    const from = options.from; if (from) { this.entry = { s: from.s, y: from.y }; this.endS = from.s; this.endY = this.base = from.y; this.add(tunnel(this.map, false), 8); } else this.add(START, 8, !!options.school?.length);
     this.update(from ? from.s : 0, from ? from.time : 0);
   }
 
@@ -135,11 +139,13 @@ export class Course implements Solids {
       const now = this.options.speed ?? cruiseAt(time);
       if (this.endS > this.leaveAt) { this.exit = { s: this.endS, y: this.endY, turn: this.endS + TUNNEL.turn }; this.add(tunnel(this.map, true), 8); changed = true; break; }
       const speed = this.options.speed ?? cruiseAt(time + (this.endS - s) / now);
-      const then = time + (this.endS - s) / now, free = !this.options.only && !this.options.walk, hard = this.options.speed || this.options.plain ? 0 : hardAt(then), recipe = free && then > this.driveAt ? (this.map === 'forest' ? this.ride() : this.drive(hard)) : free && then > this.flyAt ? this.fly() : this.choose(hard);
+      const then = time + (this.endS - s) / now, lesson = this.options.school?.[this.count - 1], free = !lesson && !this.options.only && !this.options.walk, hard = this.options.speed || this.options.plain ? 0 : hardAt(then), recipe = lesson ? [...FIRST_STEPS, ...this.recipes].find((r) => r.name === lesson)! : free && then > this.driveAt ? (this.map === 'forest' ? this.ride() : this.drive(hard)) : free && then > this.flyAt ? this.fly() : this.choose(hard);
       // Never one right after the other: there is always some running between them.
       if (recipe.name === 'drive' || recipe.name === 'ride') { this.driveAt = then + DRIVE_EVERY; this.flyAt = Math.max(this.flyAt, then + 45); }
       else if (recipe.name === 'fly') { this.flyAt = then + FLY_EVERY * (1 + 0.5 * this.random()); this.driveAt = Math.max(this.driveAt, then + 50); }
-      this.add(recipe, speed);
+      this.add(recipe, speed, !!lesson);
+      // After so much that is new there is some plain running first.
+      if (lesson) { this.driveAt = Math.max(this.driveAt, then + 14); this.flyAt = Math.max(this.flyAt, then + 14); }
       if (this.options.visit !== undefined && this.leaveAt === Infinity && (recipe.name === 'drive' || recipe.name === 'ride' || recipe.name === 'fly')) { this.leaveAt = this.endS + this.options.visit; this.driveAt = this.flyAt = Infinity; }
       this.sinceLeap = recipe.name === 'leap' ? 0 : this.sinceLeap + (this.endS - this.placed.at(-1)!.s0) / speed;
       changed = true;
@@ -203,12 +209,12 @@ export class Course implements Solids {
     const next = this.soars.find((f) => f !== gone && !f.used && f.s0 < p.s0); return next ? next.y0 : y;
   }
 
-  private add(recipe: Recipe, speed: number) {
-    const mirrored = this.count > 0 && this.random() < 0.5 && recipe.name !== 'drive' && recipe.name !== 'fly' && recipe.name !== 'ride', built = recipe.build(speed, this.pick), p = mirrored ? mirror(built) : built;
+  private add(recipe: Recipe, speed: number, school = false) {
+    const mirrored = !school && this.count > 0 && this.random() < 0.5 && recipe.name !== 'drive' && recipe.name !== 'fly' && recipe.name !== 'ride', built = recipe.build(speed, school ? PLAIN : this.pick), p = mirrored ? mirror(built) : built;
     const s = this.endS, y = this.endY;
-    const extra = p.road || p.route || p.track || p.name === 'leave' || p.name === 'arrive' ? { boxes: [], bars: [] } : this.extras(p.boxes);
+    const extra = school || p.road || p.route || p.track || p.name === 'leave' || p.name === 'arrive' ? { boxes: [], bars: [] } : this.extras(p.boxes);
     this.placed.push({
-      id: this.count++, mirrored, name: p.name, s0: s, s1: s + p.length, y0: y,
+      id: this.count++, mirrored, ...(school && { school }), name: p.name, s0: s, s1: s + p.length, y0: y,
       boxes: [...p.boxes, ...extra.boxes].map((b) => ({ ...b, y0: b.y0 + y, y1: b.y1 + y, s0: b.s0 + s, s1: b.s1 + s })),
       bars: [...p.bars, ...extra.bars].map((b) => ({ ...b, y: b.y + y, s: b.s + s })),
       leaps: p.leaps.map((l) => ({ ...l, y: l.y + y, s: l.s + s })),

@@ -17,6 +17,8 @@ export class Bot {
 
   /** Presses down in the middle of every jump, or flips first, like a person who plays about: the course never asks for it. */
   habit: '' | 'dive' | 'flip' = '';
+  /** Never goes all the way round a bar. */
+  plain = false;
 
   /** `showOff` adds a flip to every jump that has room for one.
    * `late` presses every key that many seconds late (or early, when negative), like a person would. */
@@ -37,7 +39,7 @@ export class Bot {
         if (c.press) i[c.press] = true;
         if (c.flip) this.flip = c.flip;
         if (c.hangX !== undefined) this.hangX = c.hangX;
-        if (c.circle) this.circle = true;
+        if (c.circle && !this.plain) this.circle = true;
       }
     }
     this.done = Math.max(this.done, s);

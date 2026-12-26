@@ -28,21 +28,24 @@ export class TimeFlow {
   private depth = SLOW;
   private sceneAt = 0;
 
-  /** Returns how many steps to run now. */
-  advance(realSeconds: number): number {
+  /** Returns how many steps to run now. `pace` slows everything down on top, whether slow motion is wanted or not. */
+  advance(realSeconds: number, pace = 1): number {
     // After a freeze, carry on from here instead of jumping ahead.
     const dt = Math.min(Math.max(realSeconds, 0), 0.1);
     this.clock += dt;
     const into = Math.min(1, (this.clock - this.slowFrom) / EASE_IN);
     const out = Math.min(1, Math.max(0, (this.slowTo - this.clock) / EASE_OUT));
     const slow = Math.min(into, out);
-    this.scale = 1 - (1 - this.depth) * slow * slow * (3 - 2 * slow);
+    this.scale = (1 - (1 - this.depth) * slow * slow * (3 - 2 * slow)) * pace;
     this.rest += dt * this.scale;
     const steps = Math.floor(this.rest / STEP + 1e-9);
     this.rest = Math.max(0, this.rest - steps * STEP);
     this.blend = this.rest / STEP;
     return steps;
   }
+
+  /** The next step has to wait: the picture stays exactly where the last one ended. */
+  hold() { this.rest = STEP; this.blend = 1; }
 
   /** A slow scene, by chance: sometimes short, sometimes long and very slow, never two close together. */
   scene(what: Scene, seconds: number, random: () => number = Math.random) {

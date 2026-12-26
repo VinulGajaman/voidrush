@@ -89,6 +89,12 @@ const hurdles = recipe('hurdles', 1, (v) => 58 + 0.5 * v, 0, (v, r) => {
   ],
 }; });
 
+/** For the first run: once round to the right, once to the left. There is room for somebody who comes from the wrong side of the roof. */
+const turn = recipe('turn', 0, () => 70, 0, () => ({ boxes: [roof(0, 70), block(-W, 0.9, 0, 2.4, 28, 30), block(-0.9, W, 0, 2.4, 54, 56)], cues: [{ s: 5, x: 3 }, { s: 31.5, x: -3 }, { s: 58, x: 0 }] }), false);
+/** For the first run: something to vault, and then a gap. */
+const hop = recipe('hop', 0, (v) => 58 + 0.5 * v, 0, (v) => ({ boxes: [roof(0, 36), block(-W, W, 0, 0.9, 16, 16.8), roof(36 + 0.5 * v, 58 + 0.5 * v)], cues: [{ s: 15.7 - 0.12 * v, press: 'jump' }, { s: 35.7, press: 'jump' }] }), false);
+export const FIRST_STEPS: readonly Recipe[] = [turn, hop];
+
 /** Slide under ducts, then use the last slide to jump further. */
 const ducts = recipe('ducts', 2, (v) => 52.5 + 0.62 * v, 0, (v, r) => {
   if (!r.plain) {
