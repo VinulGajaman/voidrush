@@ -1,4 +1,4 @@
-import { shared } from './game/surface';
+import { gripPatterns, shared } from './game/surface';
 import { type Camera, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu';
 import { Adapt, Beat, budgetOf, slowestOf } from './game/adapt';
 import { calmDown, stir } from './game/calm';
@@ -291,7 +291,7 @@ async function main() {
   // &level=<1 to 3>: checks of the smaller levels.
   const { vendor, architecture } = adapter.info, card = `${vendor}${architecture}`.replace(/\W/g, '').slice(0, 16) || 'unknown', only = query.get('level') ?? (query.size && !query.has('trace') ? '3' : null);
   let tested = 0; if (!only && (query.has('probe') || !power.knows(card))) { const ms = await probe((renderer.backend as unknown as { device: GPUDevice }).device).catch(() => 0); tested = ms; power.meet(card, levelOf(ms)); }
-  const level = power.start(only);
+  const level = power.start(only); gripPatterns();
   const cinema = new Cinema(), films = !query.size || query.has('cinema'), builder = new Builder(renderer);
   let art: Art;
   ui.loading(0);

@@ -98,7 +98,7 @@ export const noiseTexture = (() => {
   });
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
   t.wrapS = t.wrapT = RepeatWrapping;
-  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(4, power.grip);
+  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true;
   t.colorSpace = NoColorSpace; t.needsUpdate = true;
   return t;
 })();
@@ -124,7 +124,7 @@ export const waveTexture = (() => {
   }
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
   t.wrapS = t.wrapT = RepeatWrapping;
-  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = power.grip;
+  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true;
   t.colorSpace = NoColorSpace; t.needsUpdate = true;
   return t;
 })();
@@ -162,3 +162,5 @@ export function raised(n: N, h: N): N {
   const p = T3.positionView, px = T3.dFdx(p), py = T3.dFdy(p), a = T3.cross(py, n), b = T3.cross(n, px), det = px.dot(a), grad = a.mul(T3.dFdx(h)).add(b.mul(T3.dFdy(h))).mul(det.sign());
   return det.abs().mul(n).sub(grad).normalize();
 }
+/** These two are made before anybody knows how strong the card is; they are told before they are first used. */
+export const gripPatterns = () => { noiseTexture.anisotropy = Math.min(4, power.grip); waveTexture.anisotropy = power.grip; };
