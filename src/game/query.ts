@@ -1,0 +1,3 @@
+/** What the checks may ask for in the address. Everything else there, such as what other sites hang onto a shared link, is no check. */
+const KNOWN = new Set(('back bench blink caught chase cinema cost crash dirt each far film follow for gaze gone groups habit hand hear hop inner inside knows least level map mute of only open outside passes probe pupil reel restless rod scale seed self shots snap steady steer studio thin tour trace tricks turn views watch weather wheel when wide without zoom').split(' '));
+export const asked = (search: string) => new URLSearchParams([...new URLSearchParams(search)].filter(([name]) => KNOWN.has(name)));

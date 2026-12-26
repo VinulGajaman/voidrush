@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { power } from '../src/game/power';
+import { Adapt, budgetOf, slowestOf } from '../src/game/adapt';
 import { guess } from '../src/game/clock';
 import { levelOf } from '../src/game/probe';
 import { settings } from '../src/game/settings';
@@ -33,5 +34,21 @@ it('takes one last step where even the lowest level is too much', () => {
 it('sorts cards by how long they need', () => { expect([0.5, 4.5, 10, 20, 60, Infinity].map(levelOf)).toEqual([3, 3, 2, 1, 1, 1]); });
 it('guesses from the pictures where a card cannot be timed', () => {
   // On the beat: nothing is known but that it is fast enough. Late: the card, unless the processor was busy all the time.
-  expect(guess(16.7, 5, 16.7)).toBeLessThan(12); expect(guess(33.3, 5, 16.7)).toBeGreaterThan(25); expect(guess(33.3, 31, 16.7)).toBeLessThan(12); expect(guess(500, 5, 16.7)).toBeLessThan(12);
+  const b = budgetOf(16.7); expect(guess(16.7, 5, 16.7)).toBeLessThan(b); expect(guess(33.3, 5, 16.7)).toBeGreaterThan(25); expect(guess(33.3, 31, 16.7)).toBeLessThan(b); expect(guess(500, 5, 16.7)).toBeLessThan(b);
+});
+it('gives a fast card that cannot be timed the full size on every screen, and a slow one a small size for this time only', () => {
+  const play = (hz: number, start: number, gap: number) => {
+    const beat = 1000 / hz, adapt = new Adapt(start, budgetOf(beat), slowestOf(beat)); let gpu = 6;
+    for (let t = 0; t < 240; t += gap / 1000) { gpu += (guess(gap, 4, beat) - gpu) * 0.06; adapt.update(gpu, gap / 1000); power.update(gpu, adapt.lowest, adapt.highest, gap / 1000, false); }
+    return adapt.index;
+  };
+  for (const hz of [60, 75, 90, 100, 120, 144, 165, 200, 240, 300, 360]) for (const start of [0, 5]) {
+    Object.assign(settings, { graphics: 'auto', power: 3, small: false }); power.start(null); expect(play(hz, start, 1000 / hz), `${hz} from ${start}`).toBe(5); expect(power.level).toBe(3);
+  }
+  expect(play(60, 5, 50)).toBe(0); expect(power.level).toBe(1); expect(settings.power).toBe(3); expect(settings.small).toBe(false); expect(power.start(null)).toBe(3);
+});
+it('draws what the player has chosen in its own size, whatever was found out before', () => {
+  Object.assign(settings, { graphics: 'auto', power: 1, small: true }); power.start(null); expect(power.lines).toBe(600);
+  settings.graphics = 'fast'; expect(power.chosen()).toBe(true); expect(power.level).toBe(1); expect(power.lines).toBe(720); expect(power.chosen()).toBe(false); power.start(null); expect(power.lines).toBe(720);
+  settings.graphics = 'auto'; expect(power.chosen()).toBe(true); expect(power.lines).toBe(600);
 });

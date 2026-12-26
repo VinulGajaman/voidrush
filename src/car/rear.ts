@@ -44,6 +44,8 @@ export class Rear {
   private turns = 0; private eye = new Vector3();
   constructor() { this.camera.layers.mask = LAYER.rear; }
 
+  /** Nobody drives: what was seen last is old, and the next picture is drawn at once. */
+  rest() { ready.value = 0; }
   /** `at` and `turn`: the mirrors and the car in the world of the picture. */
   draw(renderer: WebGPURenderer, scene: Scene, at: Vector3, turn: Quaternion, always = false) {
     hang.value.copy(at);

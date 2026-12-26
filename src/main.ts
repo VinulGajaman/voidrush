@@ -1,4 +1,5 @@
 import { gripPatterns, shared } from './game/surface';
+import { asked as askedFor } from './game/query';
 import { type Camera, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu';
 import { Adapt, Beat, budgetOf, slowestOf } from './game/adapt';
 import { calmDown, stir } from './game/calm';
@@ -165,7 +166,7 @@ export class Game {
   still() { this.jumped = false; this.world.look(this.camera, 0, true); }
 
   /** The mirrored world in the water, drawn before the picture itself. */
-  reflect(dt: number, always = false) { if (this.world.map === 'forest') return; this.mirror.draw(this.renderer, this.scene, this.camera, this.course, this.view.s, this.view.y, this.world.originS, dt, always); const { seat, world: { show } } = this; if (always || (seat.active && seat.shot !== 'rear')) this.rear.draw(this.renderer, this.scene, show.spot(this.hung, HANG.x, HANG.y, HANG.z), show.body.quaternion, always); }
+  reflect(dt: number, always = false) { if (this.world.map === 'forest') return; this.mirror.draw(this.renderer, this.scene, this.camera, this.course, this.view.s, this.view.y, this.world.originS, dt, always); const { seat, world: { show } } = this; if (always || (seat.active && seat.shot !== 'rear')) this.rear.draw(this.renderer, this.scene, show.spot(this.hung, HANG.x, HANG.y, HANG.z), show.body.quaternion, always); else this.rear.rest(); }
   private hung = new Vector3();
 
   /** Moves everything on by one picture. */
@@ -273,7 +274,7 @@ async function main() {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const board = new Board(); void board.send();
   const ui = new Ui(board);
-  const query = new URLSearchParams(location.search);
+  const query = askedFor(location.search);
   const missing = (e: unknown) => ui.message('A game file is missing', window.shell ? `The file "${(e as Error).message}" is missing or damaged. Please copy the whole game folder again.` : `The file "${(e as Error).message}" did not arrive. Check the connection and try again.`, window.shell ? undefined : ['reload', 'Try again']);
   if (!window.shell && matchMedia('(hover: none) and (pointer: coarse)').matches) { ui.message('Made for a keyboard', 'VOIDRUSH is played on a computer, with Chrome or Edge. Open this page there.'); return; }
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
@@ -289,8 +290,10 @@ async function main() {
   await renderer.init(); if (!query.has('restless')) calmDown(renderer);
 
   // &level=<1 to 3>: checks of the smaller levels.
-  const { vendor, architecture } = adapter.info, card = `${vendor}${architecture}`.replace(/\W/g, '').slice(0, 16) || 'unknown', only = query.get('level') ?? (query.size && !query.has('trace') ? '3' : null);
-  let tested = 0; if (!only && (query.has('probe') || !power.knows(card))) { const ms = await probe((renderer.backend as unknown as { device: GPUDevice }).device).catch(() => 0); tested = ms; power.meet(card, levelOf(ms)); }
+  const { vendor, architecture } = adapter.info ?? { vendor: '', architecture: '' }, card = `${vendor}${architecture}`.replace(/\W/g, '').slice(0, 16) || 'unknown', only = query.get('level') ?? (query.size && !query.has('trace') ? '3' : null);
+  // A card that cannot be timed while playing is tested every time. A test that fails says nothing.
+  const { device: chip } = renderer.backend as unknown as { device: GPUDevice }, clocked = chip.features.has('timestamp-query'); let tested = 0;
+  if (!only && settings.graphics === 'auto' && (query.has('probe') || !clocked || !power.knows(card))) { tested = await probe(chip).catch(() => 0); if (tested > 0.1) power.meet(card, levelOf(tested)); }
   const level = power.start(only); gripPatterns();
   const cinema = new Cinema(), films = !query.size || query.has('cinema'), builder = new Builder(renderer);
   let art: Art;
@@ -514,7 +517,7 @@ async function main() {
   renderer.onDeviceLost = () => { lost = true; power.gaveUp(); document.exitPointerLock(); ui.message('The graphics card stopped', 'Your best runs are safe. Start the game again to go on.', ['reload', 'Start again']); };
 
   const timer = new Clock(renderer);
-  let gpu = 6, timed = false, tick = 1000 / 60;
+  let gpu = 6, timed = false, wasPage = false, tick = 1000 / 60;
   // &trace=<seconds>: writes down every picture from the first one of the menu on.
   const tracing = window.shell && query.has('trace') ? Number(query.get('trace')) : 0, trace: number[][] = [], memory: number[][] = [], late: string[] = [], t00 = performance.now();
   // Every shader should be there before the run begins: the check writes down which one was not.
@@ -581,9 +584,9 @@ async function main() {
     timer.begin();
     game.reflect(dt);
     picture.render(dt, game.head.rush, game.jumped, state === 'title' ? Math.max(0.35, game.slow) : game.slow, game.seat.filmed);
-    const gap = dt * 1000, own = performance.now() - now; void timer.end().then((ms) => { if (ms) { timed = true; gpu += (ms - gpu) * 0.06; } else if (!timed) gpu += (guess(gap, own, tick) - gpu) * 0.06; });
-    if (adapt.update(gpu, dt)) { picture.setScale(adapt.scale); settings.scale = Math.max(2, adapt.index); saveSettings(); }
-    if (power.update(gpu, adapt.lowest, adapt.highest, dt)) fit();
+    const gap = dt * 1000, own = performance.now() - now, paged = wasPage; wasPage = page; void timer.end().then((ms) => { if (ms) { timed = true; gpu += (ms - gpu) * 0.06; } else if (!timed && !page && !paged) gpu += (guess(gap, own, tick) - gpu) * 0.06; });
+    if (adapt.update(gpu, dt)) { picture.setScale(adapt.scale); if (timed) { settings.scale = Math.max(2, adapt.index); saveSettings(); } }
+    if (power.update(gpu, adapt.lowest, adapt.highest, dt, timed)) fit();
     if (tracing) {
       if (trace.length % 1500 === 0) { const m = renderer.info.memory as unknown as { geometries: number; textures: number }; memory.push([Math.round((now - t00) / 1000), Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1e6), m.geometries, m.textures, programs.size]); }
       trace.push([now - t00, dt * 1000, performance.now() - now, r.s, programs.size, adapt.scale, gpu, t1 - now, t2 - t1, performance.now() - t2].map((x) => +x.toFixed(2)));

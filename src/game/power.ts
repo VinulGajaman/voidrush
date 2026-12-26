@@ -16,7 +16,7 @@ export const power = {
     this.auto = !only && settings.graphics === 'auto'; this.level = only ? (Number(only) as Level) : FIXED[settings.graphics] ?? settings.power;
     return this.level;
   },
-  get lines() { return this.level === 1 && settings.small ? SMALL : LINES[this.level]; },
+  get lines() { return this.level === 1 && this.auto && settings.small ? SMALL : LINES[this.level]; },
   /** Is this card known already? If not, it is tested before anything is made, so that the first run is not the worst one. */
   knows(card: string) { return settings.graphics !== 'auto' || settings.card === card; },
   /** `level`: what a short test of the card says. */
@@ -31,17 +31,20 @@ export const power = {
   /** Plants change to their simple shape, and small ones end, at this share of the full distance. */
   get reach() { return [0, 0.55, 0.78, 1][this.level]; },
   /** The player chose something else. True when the size changes. */
-  chosen() { this.auto = settings.graphics === 'auto'; const l = FIXED[settings.graphics] ?? settings.power; if (l === this.level) return false; this.level = l; return true; },
+  chosen() { const { lines, level } = this; this.auto = settings.graphics === 'auto'; this.level = FIXED[settings.graphics] ?? settings.power; return this.level !== level || this.lines !== lines; },
   /** The graphics card gave up: next time a little less is asked of it. */
   gaveUp() { if (settings.graphics === 'auto' && settings.power > 1) { settings.power = (settings.power - 1) as Level; saveSettings(); } },
   slow: 0, fast: 0,
-  /** `bottom`, `top`: the inner size already is as small, or as large, as it gets. True when the level has changed. */
-  update(gpu: number, bottom: boolean, top: boolean, dt: number) {
+  /**
+   * `bottom`, `top`: the inner size already is as small, or as large, as it gets. True when the level has changed.
+   * What was only guessed, because the card cannot be `timed`, counts for this time and is not remembered: it may have been a screen that shows few pictures.
+   */
+  update(gpu: number, bottom: boolean, top: boolean, dt: number, timed = true) {
     if (!this.auto) return false;
     this.slow = bottom && gpu > 15 ? this.slow + dt : 0; this.fast = top && gpu < 5 ? this.fast + dt : 0;
     const least = this.level === 1;
-    if (least && settings.small && this.fast > 25) settings.small = false; else if (least && !settings.small && this.slow > 3 && gpu > 30) settings.small = true;
+    if (least && settings.small && this.fast > 25) settings.small = false; else if (least && timed && !settings.small && this.slow > 3 && gpu > 30) settings.small = true;
     else if (this.slow > 2 && !least) this.level = (this.level - 1) as Level; else if (this.fast > 25 && this.level < 3) this.level = (this.level + 1) as Level; else return false;
-    this.slow = this.fast = 0; settings.power = this.level; saveSettings(); return true;
+    this.slow = this.fast = 0; if (timed) { settings.power = this.level; saveSettings(); } return true;
   },
 };
