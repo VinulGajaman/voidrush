@@ -25,6 +25,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070a; col
 /* ---------- the first run: a small keyboard, and the key that is needed is made of light ---------- */
 #coach { --k: clamp(48px, 7.8vh, 90px); position: absolute; left: 0; right: 0; bottom: 0; padding: 14vh 0 6vh; display: grid; grid-template-columns: auto minmax(0, 19em); justify-content: center; align-items: center; column-gap: calc(var(--k) * 0.8); font-size: clamp(15px, 2.1vh, 23px); font-weight: 300; background: linear-gradient(0deg, #04070be0, #04070ba6 46%, #04070b00); opacity: 0; transform: translateY(2.4vh); transition: opacity 0.22s, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
 #coach.on { opacity: 1; transform: none; }
+#coach:not(.on) .cap * { animation: none !important; }
 .board { display: grid; grid-template-columns: repeat(3, var(--k)); grid-auto-rows: var(--k); gap: calc(var(--k) * 0.14); grid-area: 1 / 1 / 4 / 2; }
 .cap { position: relative; } .cap.w { grid-area: 1 / 2; } .cap.a { grid-area: 2 / 1; } .cap.s { grid-area: 2 / 2; } .cap.d { grid-area: 2 / 3; } .cap.space { grid-area: 3 / 1 / 4 / 4; }
 .cap > * { position: absolute; inset: 0; --c: calc(var(--k) * 0.2); clip-path: polygon(0 0, calc(100% - var(--c)) 0, 100% var(--c), 100% 100%, var(--c) 100%, 0 calc(100% - var(--c))); }

@@ -77,8 +77,12 @@ const RIDES: Record<'car' | 'bike' | 'wings', Skill[]> = { car: ['wheel', 'nitro
 
 /** Seconds of game time before the moment: from when on it gets slow, from when on the key counts, and from when on it is shown. */
 const SLOWS = 0.62, COUNTS = 0.75, SHOWS = 0.5;
+/** Seconds that have to be free ahead before the teacher lets go after skipping. */
+const LEADS = 1.1;
 /** So long a key that has to be held is held, in real seconds. */
 const HOLDS = 0.3;
+/** After so long a key counts that was already down. */
+const STALE = 0.6;
 /** And so long a key needs to break. */
 const BREAKS = 0.32;
 
@@ -104,20 +108,24 @@ export class Lesson {
   private bot: Bot; private due: { task: Task; input: Input; skill: Skill; /** Where to run to, and how far that was. */ x?: number; far?: number } | null = null; private armed: Skill | null = null;
   private pace = 1; private leaning = 0; private solved = false;
   private readonly out: Input = { steer: 0, jump: false, down: false, up: false };
-  private schooling = false; private rode = 0; private own = 0; /** Up to here the teacher has pressed every key. */ private passed = -Infinity; private taught = 0; private off = false;
+  private schooling = false; private rode = 0; private own = 0; /** Up to here the teacher has pressed every key. */ private passed = -Infinity; private taught = 0; private off = false; private leads = false; private stale = 0;
 
   constructor(private course: Course, known: Iterable<string>) { this.known = new Set(known); this.bot = new Bot(course); this.bot.plain = true; }
   /** The run has gone over into the other world. */
   enter(course: Course) { this.course = course; this.bot = new Bot(course); this.bot.plain = true; this.due = null; this.armed = null; }
-  /** Whoever has had enough knows it all. */
-  skip() { this.off = true; for (const k of Object.keys(TASKS)) this.learn(k as Skill, false); this.show(null); this.due = null; }
+  /** Whoever has had enough knows it all. The teacher still finishes the move that has begun, so that nobody falls because of it. */
+  skip() { if (this.off) return; this.off = this.leads = true; if (this.due) this.solved = true; this.armed = null; for (const k of Object.keys(TASKS)) this.learn(k as Skill, false); this.show(null); }
+  /** After skipping, while the move that has begun is still being finished. */
+  get busy() { return this.leads || !!this.due || this.pace < 0.98; }
   get over() { return this.off || Object.keys(TASKS).every((k) => this.known.has(k)); }
+  /** Nothing more will come from here. */
+  get gone() { return this.over && !this.task && !this.school && !this.busy; }
   /** How many of the first moves are known, for the dots. */
   get progress() { return BASICS.filter((k) => this.known.has(k)).length; }
   /** Whether something in this area is going to be explained here, so that nothing else has to say it. */
   explains(p: Placed) { return !this.off && (!!p.school || p.cues.some((c) => c.press && !this.known.has(skillOf(p, c))) || (p.ride ? RIDES.car : p.dirt ? RIDES.bike : p.soar ? RIDES.wings : []).some((k) => !this.known.has(k))); }
   /** On the first stretch, where nothing can go wrong. */
-  get school() { return this.schooling; }
+  get school() { return this.schooling && !this.off; }
 
   private learn(skill: Skill, tell = true) { if (this.known.has(skill)) return; this.known.add(skill); if (tell) this.taught++; this.onLearned(skill); }
   private show(task: Task | null) { if (this.task === task && this.done < 0) return; this.task = task; this.done = -1; this.held = 0; this.version++; }
@@ -142,13 +150,13 @@ export class Lesson {
   private flips(p: Placed) { return p.cues.some((c) => c.flip); }
 
   /** Once for every picture, with the real seconds since the last one. Returns how fast time may run, 0 to 1. */
-  look(r: Runner, input: Input, dt: number): number {
+  look(r: Runner, input: Input, dt: number, keys?: { jumping: boolean; sinking: boolean }): number {
     // One key breaks before the next one is shown, even where they follow close on each other.
     if (this.done >= 0) { this.done += dt; const next = this.due && !this.solved ? this.due.task : null; if (this.done > (next ? BREAKS : 0.55)) this.show(next); }
     const p = this.at(r.s), was = this.schooling; this.schooling = !!p?.school && r.mode !== 'dead';
     if (was && !this.schooling && r.mode !== 'dead' && !this.off && !this.course.placed.some((q) => q.school && q.s0 > r.s)) this.finished = true;
     if (r.mode === 'dead') { this.show(null); this.due = null; this.armed = null; this.pace = 1; return 1; }
-    let goal = 1; const due = this.due;
+    let goal = 1; const due = this.off ? null : this.due; if (!due) this.stale = 0;
     if (due) {
       goal = 0;
       if (due.task.hold) {
@@ -157,10 +165,14 @@ export class Lesson {
         if (due.x !== undefined) { this.held = Math.max(0, Math.min(1, 1 - (Math.abs(due.x - r.x) - 0.45) / due.far!)); if (right) goal = 0.6; }
         else { this.held = Math.max(0, Math.min(1, this.held + (right ? dt / HOLDS : -dt / 0.5))); if (right) goal = 0.35; }
         if (this.held >= 1) this.solve(due.skill);
-      } else if (due.input.jump ? input.jump : input.down) this.solve(due.skill);
+      } else {
+        // A key that is still down from before says nothing new by itself; after a moment it counts as well.
+        this.stale = (due.input.jump ? keys?.jumping : keys?.sinking) ? this.stale + dt : 0;
+        if ((due.input.jump ? input.jump : input.down) || this.stale > STALE) this.solve(due.skill);
+      }
       // Whatever else was pressed meanwhile is forgotten. At the wheel and in the air S is a key that is held.
       input.jump = false; if (r.mode !== 'car' && r.mode !== 'bike' && r.mode !== 'fly') input.down = false;
-    } else {
+    } else if (!this.off) {
       const n = this.next(r);
       if (n && this.armed && this.armed !== n.skill) this.armed = null;
       if (n && !this.armed && n.left < COUNTS) {
@@ -174,7 +186,7 @@ export class Lesson {
           if (n.left < from) goal = 0.06 + 0.94 * (n.left / from) ** 1.5;
           if (n.left < (fresh ? SHOWS : 0.12) && (this.done < 0 ? this.task?.id !== n.skill : this.done > BREAKS)) this.show(TASKS[n.skill]);
         }
-      } else if (this.schooling && !(r.mode === 'run' && (!n || n.left > 1.6))) {
+      } else if (this.schooling && (p?.name === 'turn' || !(r.mode === 'run' && (!n || n.left > 1.6)))) {
         // On the first stretch a key pressed far too early must not spoil what comes next.
         input.jump = input.down = false;
       }
@@ -205,10 +217,16 @@ export class Lesson {
       }
       this.due = null; this.solved = false; if (due.input.jump) out.jump = true; if (due.input.down) out.down = true; if (due.input.steer) out.steer = due.input.steer; return out;
     }
-    if (this.off) return out;
+    if (this.off && !this.leads) return out;
     if (r.mode === 'car' || r.mode === 'bike' || r.mode === 'fly') return this.ride(r, out);
     this.rode = 0;
     const p = this.at(r.s), b = this.bot.play(r); this.passed = r.s;
+    if (this.leads) {
+      if (b.jump || b.down || r.mode !== 'run' || r.modeTime < 0.15 || Math.abs(b.steer) > 0.3 || this.course.placed.some((q) => q.cues.some((c) => c.press && c.s > r.s && c.s < r.s + LEADS * r.vs))) { out.steer = b.steer; out.jump = b.jump; out.down = b.down; out.up = b.up; return out; }
+      this.leads = false; return out;
+    }
+    // Rope and cable hang in the middle, and whoever sees them for the first time does not know how far the hands reach.
+    if (p && !p.school && r.mode === 'run' && Math.abs(r.x) > 1.1) { const c = p.cues.find((q) => q.press && q.s > r.s), skill = c && skillOf(p, c); if (c && (skill === 'rope' || skill === 'zip') && !this.known.has(skill) && c.s < r.s + 1.8 * r.vs) out.steer = -Math.sign(r.x); }
     // At a wall the hands of the teacher lead the way there and along it; everywhere else on the first stretch only whoever does not steer is led.
     if (r.mode !== 'air' && r.mode !== 'wall') this.leaning = 0;
     if (p?.school) { const led = FIRST[p.name] === 'wall'; if (led ? r.mode !== 'air' || this.leaning : !out.steer && (p.name !== 'turn' || r.s > p.s0 + 59)) out.steer = b.steer; else if (led) out.steer = 0; }

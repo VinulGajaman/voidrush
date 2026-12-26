@@ -32,9 +32,11 @@ const far = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
 export const best = { distance: far(read<unknown>('best', 0)) };
 /** Whoever has come so far has learned it already. */
 const PLAYED = 600;
+/** What was learned since the start, also where nothing can be kept. */
+let taught: string[] | null = null;
 /** The moves this player knows from the first run; null: this is somebody who has played before there were lessons. */
-export const learned = () => { const list = read<unknown>('learned', null); return Array.isArray(list) ? list.filter((k): k is string => typeof k === 'string') : best.distance >= PLAYED ? null : []; };
-export const learn = (list: Iterable<string>) => write('learned', [...list]);
+export const learned = () => { const list = taught ?? read<unknown>('learned', null); return Array.isArray(list) ? list.filter((k): k is string => typeof k === 'string') : best.distance >= PLAYED ? null : []; };
+export const learn = (list: Iterable<string>) => write('learned', taught = [...list]);
 /** Reads what is kept under a name, or keeps something new there. */
 export const stored = <T,>(key: string, value: T, keep = false): T => { if (keep) { write(key, value); return value; } return read(key, value); };
 export interface Run { metres: number; style: number; day: number }
@@ -50,4 +52,4 @@ export function reportDistance(distance: number, style = 0): boolean {
   return reached(distance);
 }
 /** Somebody else plays here now: the runs so far are not theirs. */
-export function forgetRuns() { write('best', best.distance = 0); runs.length = 0; write('runs', runs); }
+export function forgetRuns() { taught = null; try { localStorage.removeItem('learned'); } catch { /* private window */ } write('best', best.distance = 0); runs.length = 0; write('runs', runs); }

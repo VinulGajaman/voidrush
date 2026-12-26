@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Bot } from '../src/sim/bot';
 import { Course, type CourseOptions, type MapName } from '../src/sim/course';
 import { BASICS, Lesson, lessonsFor, TASKS, type Cap } from '../src/sim/lesson';
@@ -42,6 +42,15 @@ describe('the first run', () => {
     // Pressed early, while time only begins to slow down: it counts, and is not asked for again.
     for (const after of [0.02, 0.1, 0.2, 0.3, 0.45]) { const q = teach({ after, until: (l) => l.finished }); expect(q.shown.join(), String(after)).toBe('right,left,vault,jump,slide,slide,jump,wall,along,kick,climb,pull,vault,swing,fly,high,dive,jump,jump,flip'); }
   });
+  it('whoever jumps about at the start on the wrong side is still led round', () => {
+    for (const side of ['A', 'D'] as Cap[]) for (const rate of [1, 2, 4, 8]) for (let k = 0; k < 10; k++) {
+      const g = teach({ seconds: 40, until: (l, r) => r.s > 108 || l.finished, keys: (_l, _r, t, due) => new Set<Cap>([...due, ...(due.size && !due.has(side) ? [] : [side]), ...((t * rate + k / 10) % 1 < 0.4 ? ['Space' as Cap] : [])]) }); expect(g.r.mode, `${side} ${rate} ${k} ${g.r.s.toFixed(0)}`).not.toBe('dead');
+    }
+  });
+  it('a key that is still held from before counts after a moment', () => {
+    const c = new Course(1, { school: ['hop'] }), r = new Runner(c), l = new Lesson(c, BASICS.filter((k) => k !== 'vault')), flow = new TimeFlow(), i = { steer: 0, jump: false, down: false, up: false }; flow.enabled = false; let t = 0;
+    for (; t < 20 && !l.known.has('vault'); t += 1 / 60) { const p = l.look(r, i, 1 / 60, { jumping: true, sinking: false }); for (let n = flow.advance(1 / 60, p); n > 0; n--) { c.update(r.s, r.time); const s = l.step(r, i); if (!s) { flow.hold(); break; } r.step(s); } } expect(l.known.has('vault')).toBe(true); expect(l.task?.id).toBe('vault');
+  });
   it('waits as long as it takes', () => {
     const g = teach({ after: 6, seconds: 200, until: (l) => l.finished });
     expect(g.learned).toEqual(BASICS); for (const k of ['jump', 'vault', 'slide', 'climb', 'dive']) expect(g.stood[k], k).toBeGreaterThan(3);
@@ -72,6 +81,33 @@ describe('after the first run', () => {
     let gone = false; const g = teach({ seconds: 14, keys: (l, _r, t) => { if (!gone && t > 8) { gone = true; expect(l.over).toBe(false); expect(l.task).not.toBeNull(); l.skip(); } return new Set<Cap>(); } });
     expect(g.lesson.over).toBe(true); expect(g.lesson.task).toBeNull(); expect(g.r.s).toBeGreaterThan(55); expect(g.learned.length).toBe(Object.keys(TASKS).length);
   });
+  // Enter at any moment: the move that has begun is finished, and from then on the player plays. The self-driver is that player, but takes a moment to come to.
+  for (const map of ['city', 'forest'] as const) it(`skipping never costs the run, whenever it happens (${map})`, () => {
+    for (let at = 1; at < 46; at += 0.75) {
+      let bot: Bot | null = null, free = -1; const pressed = { jump: false, down: false, steer: 0 };
+      const course = new Course(2, { map, school: lessonsFor(map, new Set()) }), r = new Runner(course), lesson = new Lesson(course, []), flow = new TimeFlow(); flow.enabled = false; let seen = 0, last = '';
+      for (let t = 0; t < at + 30 && r.mode !== 'dead' && course.placed.some((p) => p.school && p.s1 > r.s); t += 1 / 60) {
+        const now = lesson.task && lesson.done < 0 ? lesson.task : null; if ((now?.id ?? '') !== last) { last = now?.id ?? ''; seen = t; }
+        const cap = now && t - seen > 0.5 ? now.caps[0] : null, input: Input = { steer: cap === 'D' ? 1 : cap === 'A' ? -1 : 0, jump: cap === 'Space', down: cap === 'S', up: false };
+        if (t >= at && !lesson.over) lesson.skip();
+        const hands = lesson.over && !lesson.busy; if (hands && free < 0) free = t;
+        if (lesson.over) { input.steer = pressed.steer; input.jump = pressed.jump; input.down = pressed.down; } pressed.jump = pressed.down = false;
+        const pace = lesson.look(r, input, 1 / 60);
+        for (let n = flow.advance(1 / 60, pace); n > 0; n--) {
+          course.update(r.s, r.time); if (!bot) bot = new Bot(course); const b = bot.play(r); if (hands) { pressed.steer = b.steer; pressed.jump ||= b.jump; pressed.down ||= b.down; }
+          const i = lesson.step(r, input); if (!i) { flow.hold(); break; } r.step(i); input.jump = input.down = false;
+        }
+        pressed.jump ||= input.jump; pressed.down ||= input.down;
+      }
+      expect(r.mode, `skipped at ${at} s, ${r.cause} at ${r.s.toFixed(0)} m, free at ${free.toFixed(1)}`).not.toBe('dead'); if (free >= 0) expect(free - at).toBeLessThan(6);
+    }
+  });
+  it('the rope and the cable are caught from any side of the roof', () => {
+    for (const [map, area] of [['city', 'rope'], ['city', 'zipline'], ['forest', 'vine'], ['forest', 'cable']] as const) for (const x of [-4.4, -3, 2.3, 3.9]) {
+      let out = false; const g = teach({ map, known: BASICS, course: { school: undefined, only: [area], plain: true }, seconds: 30, keys: (_l, r, _t, due) => { if (!out && r.s > 20) { out = true; r.x = x; } return due; }, until: (_l, r) => r.mode === 'swing' || r.mode === 'zip' });
+      expect(g.r.mode, `${area} from ${x}: ${g.r.cause}`).toBe(area === 'rope' || area === 'vine' ? 'swing' : 'zip');
+    }
+  });
   it('the rope and the cable are explained when they come, once each', () => {
     const g = teach({ known: BASICS, course: { school: undefined, only: ['rope', 'zipline'] }, seconds: 40, keys: (_l, r, _t, due) => (r.mode === 'swing' && Math.sin(r.angle) > 0.6 && r.spin > 0 ? new Set<Cap>(['Space']) : due), until: (l) => l.known.has('rope') && l.known.has('zip') });
     expect(g.shown).toEqual(['rope', 'zip']); expect(kinds(g.r)).toContain('rope');
@@ -94,4 +130,22 @@ describe('car, bike and wings', () => {
   });
   it('bike', () => { const g = ride('forest', { only: ['ride'], dirt: ['hops'] }, ['lean', 'gas', 'hop']); expect(g.r.moto).toBeTruthy(); });
   it('wings', () => { ride('city', { only: ['fly'] }, ['bank', 'rise', 'sink']); });
+});
+
+describe('who is taught', () => {
+  const on = async (kept: Map<string, string>) => { vi.resetModules(); vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } }); return import('../src/game/settings'); };
+  it('new players, and those who never came far; nobody else', async () => {
+    expect((await on(new Map())).learned()).toEqual([]); expect((await on(new Map([['best', '240']]))).learned()).toEqual([]); expect((await on(new Map([['best', '5000']]))).learned()).toBeNull();
+    for (const bad of ['{', '7', '"x"', 'null', '{"a":1}']) expect((await on(new Map([['learned', bad]]))).learned(), bad).toEqual([]);
+    expect((await on(new Map([['learned', '["jump",3,null]']]))).learned()).toEqual(['jump']);
+  });
+  it('only once, and again when it is wished for', async () => {
+    const kept = new Map([['best', '5000']]); (await on(kept)).learn(['jump', 'slide']); expect((await on(kept)).learned()).toEqual(['jump', 'slide']); (await on(kept)).learn([]); expect((await on(kept)).learned()).toEqual([]);
+  });
+  it('not somebody who signs in on another device; but whoever is new on this one', async () => {
+    const s = await on(new Map()); expect(s.learned()).toEqual([]); s.reached(5000); expect(s.learned()).toBeNull(); s.learn(['jump']); s.forgetRuns(); expect(s.learned()).toEqual([]);
+  });
+  it('is remembered for as long as the window is open where nothing can be kept', async () => {
+    vi.resetModules(); vi.stubGlobal('localStorage', { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } }); const s = await import('../src/game/settings'); expect(s.learned()).toEqual([]); s.learn(['jump']); expect(s.learned()).toEqual(['jump']); vi.unstubAllGlobals();
+  });
 });

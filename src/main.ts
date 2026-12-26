@@ -176,7 +176,7 @@ export class Game {
       if (this.opening >= GO) { this.opening = -1; r.vs = 0.6; } else controls.used();
     }
     controls.driving = r.mode === 'car' || r.mode === 'fly' || r.mode === 'bike';
-    const pace = lesson && this.opening < 0 ? lesson.look(r, controls.read(), Math.min(dt, 0.1)) : 1;
+    const pace = lesson && this.opening < 0 ? lesson.look(r, controls.read(), Math.min(dt, 0.1), controls) : 1;
     for (let n = this.opening >= 0 ? 0 : flow.advance(dt, pace); n > 0; n--) {
       course.update(r.s, r.time);
       const keys = this.bot ? this.bot.play(r) : lesson ? lesson.step(r, controls.read()) : controls.read(); if (!keys) { flow.hold(); break; }
@@ -425,6 +425,8 @@ async function main() {
     wide();
     game.sound.start();
     controls.clear();
+    // Who has just signed in with a name from another device may know it all.
+    game.known = learned();
     if (both && game.world.map !== 'city') void game.world.enter('city', () => {});
     game.begin((Math.random() * 2 ** 31) | 0, false, both);
     // The whole opening once; after that only the call and the start.
@@ -552,7 +554,7 @@ async function main() {
     if (state === 'over' && game.runner.vy < 0) game.still(); else game.frame(dt, controls); const t1 = performance.now();
     const r = game.runner, metres = far();
     if (state === 'play') {
-      const piece = game.course.placed.find((p) => r.s < p.s1); ui.update(metres, game.score, piece, game.slow, dt, !!piece && !!game.lesson?.explains(piece)); coach.update(game.lesson, controls, dt); if (game.lesson?.over && !game.lesson.task && !game.lesson.school) game.lesson = null;
+      const piece = game.course.placed.find((p) => r.s < p.s1); ui.update(metres, game.score, piece, game.slow, dt, !!piece && !!game.lesson?.explains(piece)); coach.update(game.lesson, controls, dt); if (game.lesson?.gone) game.lesson = null;
       const d = r.mode === 'car' ? r.drive : null; const f = r.mode === 'fly' ? r.flight : r.mode === 'bike' ? r.moto : null; ui.drive(Math.round((f?.speed ?? d?.speed ?? 0) * 3.6), d?.nitro ?? 0, (d?.burn ?? 0) > 0.3, d?.phase === 'drive' || !!f, !!f);
       if (r.mode === 'dead' && r.modeTime > (r.cause === 'fall' ? 1.1 : r.cause === 'caught' ? CATCH.over : game.guard.comes ? 9 : 1.15)) {
         state = 'over';
