@@ -47,13 +47,13 @@ export class Picture {
       const size = lit.setSize.bind(lit), known = (renderer as unknown as { _textures: { get(t: RenderTarget): { depthInitialized?: boolean } } })._textures;
       lit.setSize = (w: number, h: number) => { size(w, h); known.get(lit.renderTarget).depthInitialized = true; };
     }
-    // Directions are only asked for by the shading of corners; without it that picture is as small as it can be.
-    if (without.has('ao')) { first.renderTarget.texture.format = RedFormat; first.renderTarget.texture.type = UnsignedByteType; }
     first.name = 'First'; lit.name = 'Lit'; if (reuse && !without.has('exact')) exact(renderer, lit.renderTarget);
     first.transparent = false;
     // The fine bumps of the surfaces are left to the lit pass: soft corners do not need them, and working them out twice cost a tenth of every picture.
     first.setMRT(mrt({ output: without.has('ao') ? vec4(0) : vec4(packNormalToOctahedral(normalViewGeometry), 1, 1), velocity: vec3(velocity, velocityViewZ) }));
     const data = first.getTextureNode(), depth = first.getTextureNode('depth'), motion = first.getTextureNode('velocity');
+    // Directions are only asked for by the shading of corners; without it that picture is as small as it can be. Only now: the picture of the movement was made after its likeness and needs all its parts.
+    if (without.has('ao')) { first.renderTarget.texture.format = RedFormat; first.renderTarget.texture.type = UnsignedByteType; }
     const direction = sample((uv: N) => unpackOctahedralToNormal(data.sample(uv).xy));
 
     const corners: N = ao(depth, direction, camera);

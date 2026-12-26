@@ -164,7 +164,7 @@ export class Air {
     // Mist hangs in banks between the houses and drifts with the wind.
     const still = vec2(positionWorld.x, positionWorld.z.sub(shared.origin)), bank = noise(still.add(shared.wind.mul(shared.time).mul(1.5)).div(800)).x;
     const deep = smoothstep(-8, -58, positionWorld.y.sub(shared.eye.y)).mul(bank.mul(1.5).add(0.25)).mul(1.5).mul(mood.mist);
-    const amount = float(1).sub(exp(far.mul(-1 / 1250).mul(mood.thick).mul(this.veil).mul(low.mul(bank.mul(0.7).add(0.65)).add(deep.mul(this.veil.mul(0.6).add(0.4)))))).mul(smoothstep(6, 60, far));
+    const amount = float(1).sub(exp(far.mul(-1 / 1250).mul(mood.thick).mul(this.veil).mul(low.mul(bank.mul(0.7).add(0.65)).add(deep.mul(this.veil.mul(0.6).add(0.4)))))).mul(smoothstep(mix(6, 14, mood.woods), mix(60, 105, mood.woods), far));
     const along = saturate(dot(normalize(d.xz.add(vec2(1e-4, 0))), normalize(toSun.xz))), path = pow(along, 7).mul(exp(abs(d.y).mul(-5)));
     scene.fogNode = T3.fog(haze(d).mul(this.veil.mul(0.3).add(0.7)).add(mood.hazeGlow.mul(pow(saturate(dot(d, toSun)), 14))).add(mood.ahead.mul(path).mul(this.veil)), amount);
 

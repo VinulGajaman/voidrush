@@ -5,7 +5,7 @@ import { lampLight } from './lamps';
 import { T3, shared, stillVelocity, type N } from './surface';
 import { now, sky } from './weather';
 import { covered } from '../car/light';
-const { Fn, If, Loop, abs, attribute, cameraWorldMatrix, cross, float, floor, fract, mix, mod, normalize, positionGeometry, sin, smoothstep, step, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } = T3;
+const { Fn, If, Loop, abs, attribute, cameraProjectionMatrix, cameraWorldMatrix, screenSize, screenUV, cross, float, floor, fract, mix, mod, normalize, positionGeometry, sin, smoothstep, step, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } = T3;
 
 const DROPS = 6500, SPLASHES = 520, FLOORS = 8, ROOMS = 4;
 /** Box of falling drops round the eyes. Its depth divides the 240 m of an origin jump, so nothing ever jumps. */
@@ -50,13 +50,17 @@ export class Rain {
     const fall = vec3(shared.wind.x.mul(0.55), float(-8.6).sub(s.x.mul(1.6)), shared.wind.y.mul(0.55));
     const at = mod(s.xyz.mul(box).add(fall.mul(t)).sub(middle).add(box.mul(0.5)), box).sub(box.mul(0.5)).add(middle), d = at.distance(eye);
     // A drop is drawn as long as it moves past the eyes while the shutter is open.
-    const seen = fall.sub(this.pace), way = normalize(seen), side = normalize(cross(way, eye.sub(at))), width = d.mul(0.0014).max(0.0013);
+    const seen = fall.sub(this.pace), way = normalize(seen), side = normalize(cross(way, eye.sub(at))), fine = d.mul(0.0014).max(0.0013),
+      // Never thinner than a dot of the picture, or a streak falls apart into a row of dots; what it is wider it is paler.
+      dot = d.mul(2.2).div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)), width = fine.max(dot);
     const some = step(fract(s.w.mul(7.31)), sky.rain).mul(open(at)).mul(step(this.cabin.mul(3.4), d)).mul(covered.oneMinus());
     const drop = material();
     drop.positionNode = at.add(side.mul(q.x.mul(width).mul(some))).add(way.mul(q.y.mul(seen.length()).mul(mix(0.032, 0.042, wide)).mul(some)));
+    // Where the way goes on the rain is thinner, so that one sees where to run.
+    const ahead = screenUV.sub(vec2(0.5, 0.52)).mul(vec2(1.6, 1)).length(), clear = mix(0.5, 1, smoothstep(0.08, 0.4, ahead)), pale = varying(fine.div(width));
     const near = varying(d), glow = varying(lampLight(at, vec3(0), float(0.75)));
     drop.colorNode = sky.air.mul(vec3(1.7, 1.82, 1.95)).add(glow.mul(1.5)).add(vec3(0.9, 1, 1.2).mul(now.flash).mul(0.8));
-    drop.opacityNode = smoothstep(0.5, 0.12, abs(uv().y.sub(0.5))).mul(smoothstep(0.5, 0.1, abs(uv().x.sub(0.5)))).mul(smoothstep(0.7, 1.8, near)).mul(smoothstep(34, 12, near)).mul(0.85);
+    drop.opacityNode = smoothstep(0.5, 0.12, abs(uv().y.sub(0.5))).mul(smoothstep(0.5, 0.1, abs(uv().x.sub(0.5)))).mul(smoothstep(0.7, 1.8, near)).mul(smoothstep(34, 12, near)).mul(pale).mul(clear).mul(0.85);
     sprites(DROPS, drop);
 
     // Where a drop lands, a crown of finer drops stands up for a moment.
