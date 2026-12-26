@@ -9,7 +9,7 @@ import { Lens } from './lens';
 import { settings } from './settings';
 import { SUN, sky, eyes } from './weather';
 import { T3, noise, shared, type N } from './surface';
-const { Fn, builtinAOContext, float, fract, int, length, min, mix, mrt, normalViewGeometry, packNormalToOctahedral, pass, positionWorld, renderOutput, rtt, sample, screenUV, sin, smoothstep, step, uniform, unpackOctahedralToNormal, velocity, velocityViewZ, vec2, vec3, vec4, dot, saturate, Loop, screenSize, screenCoordinate, uv } = T3;
+const { Fn, If, builtinAOContext, float, fract, int, length, min, mix, mrt, normalViewGeometry, packNormalToOctahedral, pass, positionWorld, renderOutput, rtt, sample, screenUV, sin, smoothstep, step, uniform, unpackOctahedralToNormal, velocity, velocityViewZ, vec2, vec3, vec4, dot, saturate, Loop, screenSize, screenCoordinate, uv } = T3;
 
 /**
  * Makes the final picture: a first pass with depth, plain direction and motion; soft shading in corners made
@@ -74,7 +74,8 @@ export class Picture {
       c = smooth.getTextureNode();
     }
     this.plain = c;
-    let moving: N = float(0);
+    // On a small computer the smear, the sharpening and the colours are one step instead of four over the whole screen, and look the same.
+    const lean = without.has('steps'); let moving: N = float(0), smeared: ((at: N) => N) | null = null;
     if (!without.has('blur')) {
       // Eyes hold on to the point they run toward, so that stays clear; everything that rushes past it is drawn out.
       const rimward = smoothstep(0.05, 0.42, length(screenUV.sub(0.5).mul(vec2(1.2, 1))));
@@ -83,7 +84,7 @@ export class Picture {
         way = motion.xy.mul(vec2(0.5, -0.5)).mul(mix(1, 0.15, smoothstep(5, 26, away))).mul(this.blur).mul(mix(1, rimward.mul(0.78).add(0.22), this.fast)), much = length(way), limited = way.mul(min(1, float(0.075).div(much.max(1e-5))));
       moving = saturate(length(limited.mul(screenSize)).sub(0.5).div(2));
       // As many samples as the movement is long, each dot starting at its own offset: smooth streaks, never a row of copies.
-      c = rtt(Fn(() => {
+      const smear = (uv: () => N): N => {
         const step1 = limited.toVar(), dots = length(step1.mul(screenSize)), n = dots.div(4.5).clamp(3, 30).ceil().toVar();
         const shake = fract(fract(dot(screenCoordinate.xy.add(fract(shared.time.mul(3.7)).mul(64).floor()), vec2(0.06711056, 0.00583715))).mul(52.9829189)).sub(0.5).mul(0.95);
         const sum = vec3(0).toVar(), all = float(0).toVar(), own = length(motion.sample(uv()).level(0).xy).max(1e-5).toVar();
@@ -94,7 +95,8 @@ export class Picture {
           sum.addAssign(sharp.sample(at).level(0).rgb.mul(share)); all.addAssign(share);
         });
         return vec4(sum.div(all), 1);
-      })());
+      };
+      if (lean) smeared = (at) => smear(() => at).rgb; else c = rtt(Fn(() => smear(uv))());
     }
     // Sunlight that streams past houses and rails: how much open sky lies between each point and the sun.
     const rays: N = without.has('rays') ? null : rtt(Fn(() => {
@@ -108,10 +110,20 @@ export class Picture {
       return vec4(vec3(sum.div(14).mul(near.mul(near)).mul(this.sunSeen)), 1);
     })(), 480, 270);
     this.glow = bloom(c, 0.075, 0.55, 1.7);
-    const seen: N = without.has('blur') ? rtt(c) : c, bright = this.glow;
+    const seen: N = without.has('blur') && !lean ? rtt(c) : c, bright = this.glow;
     // At speed the rim of the lens pulls the colours a little apart.
     const rim = screenUV.sub(0.5), smear = rim.mul(dot(rim, rim)).mul(this.fast.mul(this.fast)).mul(0.011);
-    const light: N = Lens.see((at: N) => { const c = seen.sample(at).rgb, split = vec3(seen.sample(at.add(smear)).r, c.g, seen.sample(at.sub(smear)).b); const lit2 = without.has('bloom') ? split : split.add(bright.rgb.mul(vec3(1.22, 0.98, 0.8)).mul(this.still.mul(0.9).add(1))); return rays ? lit2.add(rays.sample(at).r.mul(sky.rays)) : lit2; }, screenUV);
+    const dot1 = vec2(1).div(screenSize), show = (at: N): N => {
+      if (!lean) return seen.sample(at).rgb;
+      const now = vec3(0).toVar(), much = moving.toVar();
+      If(much.lessThan(0.99), () => { now.assign(crisp1(at)); });
+      if (smeared) If(much.greaterThan(0.01), () => { now.assign(mix(now, smeared!(at), much)); });
+      return now;
+    }, crisp1 = (at: N): N => {
+      const mid = seen.sample(at).level(0).rgb.toVar(), l = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, y]) => seen.sample(at.add(dot1.mul(vec2(x, y)))).level(0).rgb.toVar()), low = l.reduce((a, b) => a.min(b), mid), top = l.reduce((a, b) => a.max(b), mid);
+      return mid.add(mid.mul(4).sub(l[0]).sub(l[1]).sub(l[2]).sub(l[3]).mul(0.3)).clamp(low.mul(0.92), top.mul(1.08));
+    };
+    const light: N = Lens.see((at: N) => { const c = show(at), split = lean ? c : vec3(seen.sample(at.add(smear)).r, c.g, seen.sample(at.sub(smear)).b); const lit2 = without.has('bloom') ? split : split.add(bright.rgb.mul(vec3(1.22, 0.98, 0.8)).mul(this.still.mul(0.9).add(1))); return rays ? lit2.add(rays.sample(at).r.mul(sky.rays)) : lit2; }, screenUV);
     const out: N = Fn(() => {
       // A lens darkens a little toward the corners.
       const p = screenUV.sub(0.5), shade = float(1).sub(dot(p, p).mul(this.still.mul(0.75).add(1.0)));
@@ -135,7 +147,7 @@ export class Picture {
       return vec4(rgb, 1);
     })();
     // Sharp only where nothing moves: sharpening a blur turns it into a pattern of dots.
-    const edges: N = without.has('sharpen') ? null : sharpen(out, 0.8), crisp: N = edges ? mix(edges, edges.textureNode.sample(screenUV), moving) : out;
+    const edges: N = lean || without.has('sharpen') ? null : sharpen(out, 0.8), crisp: N = edges ? mix(edges, edges.textureNode.sample(screenUV), moving) : out;
     // Film grain goes on last, so that sharpening does not make it coarse.
     if (without.has('all')) { this.line = new RenderPipeline(renderer, renderOutput(vec4(motion.x.abs().mul(12), motion.y.abs().mul(12), motion.z.abs().mul(2), 1), 0, '')); return; }
     this.line = new RenderPipeline(renderer, Fn(() => {

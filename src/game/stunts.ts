@@ -232,7 +232,7 @@ export class Stunts {
       if (this.said === 0 && view.s > board.s0 - LEANS + 4) { this.said = 1; this.onNoise('creak', 0.8); }
       if (this.said === 1 && view.s > board.s0 - LIES) { this.said = 2; this.onNoise('crash', 1); this.puff(0, board.y1 - 0.1, o - board.s1 + 0.6, 1.4, 1.6); }
     }
-    this.heli.update(this.zips, r, view, o, dt, !this.tall.some((s) => s > view.s - 45 && s < view.s + 170)); this.ruin.update(r, view, o, dt);
+    this.heli.update(this.zips, r, view, o, dt, !this.tall.some((s) => s > view.s - 45 && s < view.s + 170), this.wild); this.ruin.update(r, view, o, dt);
     this.train.visible = near(this.rails, 200);
     if (this.rails && this.train.visible) {
       const speed = this.rails.moves!, at = (r.time * speed) % CAR, z = o - (this.rails.s0 - CAR + at);

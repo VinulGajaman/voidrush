@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture,
 } from 'three/webgpu';
 import { bytes } from '../game/files';
+import { power } from '../game/power';
 import { layers } from './layers';
 
 /** Many pictures of one size in one: colour with shape, and direction, occlusion and roughness. */
@@ -21,7 +22,7 @@ function unpack(letter: string, count: number, size: number, done: () => void): 
 }
 async function stack(letter: string, count: number, size: number, done: () => void): Promise<Stack> {
   const { color, detail } = await unpack(letter, count, size, done);
-  const make = (data: Uint8Array<ArrayBuffer>, space: typeof SRGBColorSpace | typeof NoColorSpace) => { const t = new DataArrayTexture(data, size, size, count); t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.colorSpace = space; t.needsUpdate = true; return t; };
+  const make = (data: Uint8Array<ArrayBuffer>, space: typeof SRGBColorSpace | typeof NoColorSpace) => { const t = new DataArrayTexture(data, size, size, count); t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = power.grip; t.colorSpace = space; t.needsUpdate = true; return t; };
   return { color: make(color, SRGBColorSpace), detail: make(detail, NoColorSpace) };
 }
 /** Shapes as the Blender scripts write them: a list of contents, then plain numbers. */
@@ -36,6 +37,9 @@ async function shapes(name: string, into: Map<string, BufferGeometry>) {
 /** Loads everything only the forest needs. */
 export async function loadForest(progress: (part: number) => void): Promise<ForestArt> {
   let done = 0; const step = () => progress(++done / 25), map = new Map<string, BufferGeometry>();
-  const [ground, things, leaves, , , bike] = await Promise.all([stack('g', 8, 1024, step), stack('m', 13, 1024, step), stack('l', 1, 2048, step), shapes('trees.bin', map).then(step), shapes('things.bin', map).then(step), bytes('forest/bike.bin').then((b) => { step(); return b; })]);
+  const light = power.light ? new Map<string, BufferGeometry>() : null, less = light ? shapes('light.bin', light) : null;
+  const [ground, things, leaves, , , bike] = await Promise.all([stack('g', 8, 1024, step), stack('m', 13, 1024, step), stack('l', 1, 2048, step), shapes('trees.bin', map).then(step), shapes('things.bin', map).then(step), bytes('forest/bike.bin').then((b) => { step(); return b; })]); await less;
+  // On a small computer the light copies take the place of the full shapes.
+  if (light) for (const [name, g] of light) map.set(name, g);
   return { ground, things, leaves, shapes: map, bike };
 }

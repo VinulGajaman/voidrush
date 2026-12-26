@@ -16,6 +16,10 @@ export const power = {
   },
   get lines() { return LINES[this.level]; },
   get shadow() { return this.level === 1 ? 1024 : 2048; },
+  /** How well surfaces seen edge-on keep their drawing. On a small picture two steps look like eight and cost far less. */
+  get grip() { return this.level === 1 ? 2 : 8; },
+  /** Fine shapes in their light copies: on this size of picture nobody sees a difference, and they are a third of the work. */
+  get light() { return this.level === 1; },
   /** Plants change to their simple shape, and small ones end, at this share of the full distance. */
   get reach() { return [0, 0.55, 0.78, 1][this.level]; },
   /** The player chose something else. True when the size changes. */

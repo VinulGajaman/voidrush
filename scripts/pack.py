@@ -90,7 +90,7 @@ with ThreadPoolExecutor(5) as pool, ThreadPoolExecutor(3) as outer:
     for f in sorted(os.listdir(os.path.join(ART, 'forest'))):
         if f.endswith('.jpg'): jobs.append((f'forest/{f}', f'forest/{f[:-4]}.avif', pool.submit(lambda f=f: avif(Image.open(os.path.join(ART, 'forest', f)), f, 80))))
         elif f.endswith('.bin'): jobs.append((f'forest/{f}', f'forest/{f}', pool.submit(zipped, f'forest/{f}')))
-    for f in ('wheel.bin', 'door.bin'): jobs.append((f, f, pool.submit(zipped, f)))
+    for f in ('wheel.bin', 'door.bin', 'thin.bin'): jobs.append((f, f, pool.submit(zipped, f)))
     for f, new, job in jobs:
         data = job.result(); put(new, data)
         if new != f and os.path.exists(os.path.join(OUT, f)): os.remove(os.path.join(OUT, f))

@@ -14,7 +14,8 @@ const QUERY = env.GAME_QUERY || '';
 
 // Switches that would let another program look into the game or start something through it do nothing.
 if (!TRY && process.argv.slice(1).some((a) => /^[-/]/.test(a))) app.exit(1);
-app.commandLine.appendSwitch('force_high_performance_gpu');
+// A check may ask for the small graphics chip instead, to see the game as a small computer shows it.
+if (CHECK && env.GAME_WEAK) { app.commandLine.appendSwitch('force_low_power_gpu'); app.commandLine.appendSwitch('use-webgpu-power-preference', 'force-low-power'); } else app.commandLine.appendSwitch('force_high_performance_gpu');
 // A check keeps its own settings, names and runs, so that those of the player are never touched.
 if (CHECK) app.setPath('userData', path.join(path.dirname(CHECK), '..', 'profile'));
 // The name and the film begin by themselves.

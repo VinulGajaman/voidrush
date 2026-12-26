@@ -4,6 +4,7 @@ import {
 } from 'three/webgpu';
 import * as tsl from 'three/tsl';
 import type { Maps } from './assets';
+import { power } from './power';
 
 /** The shader language builds graphs at run time; its types do not follow that, so shader code is written untyped. */
 export type N = any;
@@ -97,7 +98,7 @@ export const noiseTexture = (() => {
   });
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
   t.wrapS = t.wrapT = RepeatWrapping;
-  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 4;
+  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(4, power.grip);
   t.colorSpace = NoColorSpace; t.needsUpdate = true;
   return t;
 })();
@@ -123,7 +124,7 @@ export const waveTexture = (() => {
   }
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
   t.wrapS = t.wrapT = RepeatWrapping;
-  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 8;
+  t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = power.grip;
   t.colorSpace = NoColorSpace; t.needsUpdate = true;
   return t;
 })();

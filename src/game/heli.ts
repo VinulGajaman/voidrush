@@ -128,8 +128,9 @@ export class Heli {
   moved(shift: number) { this.handle.z += shift; for (const m of [this.now, this.ropeNow]) m.elements[14] += shift; }
   showAll() { for (const o of [this.body, this.rotor, this.tail, this.ropes]) o.visible = true; }
 
-  /** `dt` is game time. */
-  update(zips: readonly Zip[], r: Runner, view: View, o: number, dt: number, clear = false) {
+  /** `dt` is game time. `wild`: over the forest there is none. */
+  update(zips: readonly Zip[], r: Runner, view: View, o: number, dt: number, clear = false, wild = false) {
+    if (wild) { this.loud = 0; this.pass = -1; for (const m of [this.body, this.rotor, this.tail, this.ropes]) m.visible = false; return; }
     const next = zips.find((z) => z.heli && z.s1 > view.s - 70 && (z !== this.zip || !this.free || this.loud > 0.02));
     if (next !== this.zip && next && !(this.zip && this.free && this.loud > 0.02)) { this.zip = next; this.used = this.free = false; this.lean = this.bank = this.nose = 0; this.fresh = true; }
     const z = this.zip, seen = !!z && z.s0 < view.s + 190;

@@ -22,6 +22,7 @@ export async function check(game: Game, renderer: WebGPURenderer, look: Picture,
   if (query.has('studio')) return studio(game, look, query);
   if (query.has('reel')) return (await import('./reel')).reel(game, renderer, look, controls, query, STATES);
   if (query.has('film')) return film(game, look, controls, query);
+  if (query.has('cost')) return costs(game, renderer, look, controls, query);
   return query.has('bench') ? bench(game, renderer, look, controls, Number(query.get('bench')), query) : shots(game, look, controls, ui, query);
 }
 
@@ -59,6 +60,25 @@ function stepTimes(device: GPUDevice) {
     e.resolveQuerySet(set, 0, was.length * 2, raw, 0); e.copyBufferToBuffer(raw, 0, to, 0, was.length * 16); device.queue.submit([e.finish()]);
     void to.mapAsync(GPUMapMode.READ).then(() => { const t = new BigUint64Array(to.getMappedRange()), sum = new Map<string, number>(); was.forEach((n, i) => sum.set(n, (sum.get(n) ?? 0) + Number(t[i * 2 + 1] - t[i * 2]) / 1e6)); each.push([...sum.values()].reduce((a, b) => a + b, 0)); for (const [n, v] of sum) { let l = out.get(n); if (!l) out.set(n, (l = [])); l.push(v); } to.unmap(); free.push(to); }).catch(() => {});
   } };
+}
+
+/** &cost=<seconds>: plays so long, then stands still and takes one thing after the other away, to see what the graphics card needs for it. */
+async function costs(game: Game, renderer: WebGPURenderer, look: Picture, controls: Controls, query: URLSearchParams) {
+  renderer.setPixelRatio(1); renderer.setSize(Math.round(power.lines * 16 / 9), power.lines, false); if (query.has('inner')) look.setScale(Number(query.get('inner'))); game.camera.aspect = 16 / 9;
+  const steps = stepTimes((renderer.backend as unknown as { device: GPUDevice }).device), draw = async (dt: number) => { await picture(); game.frame(dt, controls); look.lens.update(16 / 9); game.reflect(dt); look.render(1 / 60); steps.frame(); };
+  game.begin(Number(query.get('seed') ?? 4), true); for (let t = 0; t < Number(query.get('cost')); t += 1 / 60) { game.frame(1 / 60, controls); if (Math.round(t * 60) % 12 === 0) { look.lens.update(16 / 9); look.render(1 / 60); await picture(); } }
+  const things = new Map<string, { objects: { visible: boolean; layers: { mask: number } }[]; tris: number }>();
+  game.scene.traverseVisible((o) => { const m = o as unknown as { isMesh?: boolean; isPoints?: boolean; isSprite?: boolean; count?: number; geometry?: { index: { count: number } | null; attributes: Record<string, { count: number }>; drawRange: { count: number } }; material?: { name: string; type: string } }; if (!m.geometry || !m.material) return;
+    let name = o.name, up = o.parent; while (!name && up) { name = up.name; up = up.parent; } const key = `${name || '?'}/${m.material.name || m.material.type}${o.name ? '' : o.id}`, n = Math.min(m.geometry.drawRange.count, m.geometry.index?.count ?? m.geometry.attributes.position?.count ?? 0) / 3 * (m.count ?? 1);
+    let e = things.get(key); if (!e) things.set(key, (e = { objects: [], tris: 0 })); e.objects.push(o); e.tris += n; });
+  // &thin=<share>: only so many of the triangles of each thing, to see what fewer would bring.
+  if (query.has('thin')) game.scene.traverse((o) => { const g = (o as unknown as { geometry?: { index: { count: number } | null; setDrawRange(a: number, b: number): void } }).geometry; if (g?.index && g.index.count > 60) g.setDrawRange(0, Math.floor(g.index.count * Number(query.get('thin')) / 3) * 3); });
+  // &groups=<a,b>|<c>: these together; * is everything.
+  if (query.has('groups')) { const each = [...things]; things.clear(); for (const g of query.get('groups')!.split('|')) { const e = { objects: [] as { visible: boolean; layers: { mask: number } }[], tris: 0 }; for (const [name, t] of each) if (g === '*' || g.split(',').some((w) => name.includes(w))) { e.objects.push(...t.objects); e.tris += t.tris; } things.set(g, e); } }
+  let unit = 0; const N = Number(query.get('each') ?? 6), measure = async () => { for (let i = 0; i < 2; i++) await draw(0); await new Promise((go) => setTimeout(go, 60)); steps.out.clear(); for (let i = 0; i < N; i++) await draw(0); await new Promise((go) => setTimeout(go, 90)); const sum = (part: string) => [...steps.out].filter(([n]) => n.includes(part)).reduce((a, [, l]) => a + l.reduce((x, y) => x + y, 0) / N, 0); const same = sum('TAAU') + sum('Sharpen') + sum('Bloom'); unit ||= same; const k = unit / (same || unit); return [sum(''), sum('output depth #0'), sum('output depth #1'), sum('? depth')].map((v) => v * k); };
+  await measure(); unit = 0; const all = await measure(); let base = all; const list: [string, number, number[]][] = [], late = performance.now() + Number(query.get('for') ?? 26) * 1000, least = Number(query.get('least') ?? 0);
+  for (const [name, t] of [...things].sort((a, b) => b[1].tris - a[1].tris)) { if (performance.now() > late) { list.push([`… ${things.size - list.length} more`, 0, []]); break; } if (t.tris < least || (query.has('of') && !query.get('of')!.split(',').some((w) => name.includes(w)))) continue; const was = t.objects.map((o) => o.layers.mask); for (const o of t.objects) o.layers.mask = 0; const now = await measure(); t.objects.forEach((o, i) => { o.layers.mask = was[i]; }); const next = await measure(); list.push([name, Math.round(t.tris), now.map((v, i) => +((base[i] + next[i]) / 2 - v).toFixed(2))]); base = next; }
+  return { at: game.runner.s, all: all.map((v) => +v.toFixed(2)), again: (await measure()).map((v) => +v.toFixed(2)), list: list.sort((a, b) => (b[2][0] ?? 0) - (a[2][0] ?? 0)) };
 }
 
 async function bench(game: Game, renderer: WebGPURenderer, look: Picture, controls: Controls, seconds: number, query: URLSearchParams) {

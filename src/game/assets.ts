@@ -1,10 +1,11 @@
 import {
-  DataArrayTexture, DataTexture, DataUtils, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, LinearSRGBColorSpace, LinearMipmapLinearFilter, Mesh, NoColorSpace, RepeatWrapping,
+  BufferAttribute, DataArrayTexture, DataTexture, DataUtils, EquirectangularReflectionMapping, HalfFloatType, LinearFilter, LinearSRGBColorSpace, LinearMipmapLinearFilter, Mesh, NoColorSpace, RepeatWrapping,
   SRGBColorSpace, Texture, type Object3D,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { GUARD } from '../extras';
+import { power } from './power';
 import { PACKED, bytes, file, picture, pixels } from './files';
 import { brightSky, rebuild } from './unpack';
 
@@ -36,11 +37,22 @@ function stack(list: ImageBitmap[][]): Maps[] {
     const t: Texture = list.length > 1 ? new DataArrayTexture(data, size, size, list.length) : new DataTexture(data, size, size);
     t.wrapS = t.wrapT = RepeatWrapping;
     t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true;
-    t.anisotropy = 8; t.colorSpace = space; t.needsUpdate = true;
+    t.anisotropy = power.grip; t.colorSpace = space; t.needsUpdate = true;
     return t;
   };
   const c = make(color, SRGBColorSpace), d = make(detail, NoColorSpace);
   return list.map((_, layer) => ({ color: c, detail: d, layer: list.length > 1 ? layer : -1 }));
+}
+
+/** The light copies made by scripts/thin.mjs: the same corners, joined by fewer triangles. */
+function thin(b: ArrayBuffer, models: Record<string, Object3D>) {
+  const long = new Uint32Array(b, 0, 1)[0], list = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, long))) as Record<string, { n: number; at: number; big: boolean; was: number; corners: number }>;
+  for (const [key, { n, at, big, was, corners }] of Object.entries(list)) {
+    const [file, name] = key.split('/'), mesh = meshesOf(models[file]).find((m) => m.name === name), from = 4 + long + at, g = mesh?.geometry;
+    // Made for another version of the model: then the full shape stays.
+    if (!g || g.index?.count !== was || g.attributes.position.count !== corners) { console.warn(`no light copy for ${key}`); continue; }
+    g.setIndex(new BufferAttribute(big ? new Uint32Array(b, from, n) : new Uint16Array(b, from, n), 1));
+  }
 }
 
 /** Loads everything the game draws. Rejects with the name of the file that is missing or damaged. */
@@ -58,12 +70,13 @@ export async function loadArt(progress: (part: number) => void): Promise<Art> {
     t.type = HalfFloatType; t.colorSpace = LinearSRGBColorSpace; t.flipY = true;
     return t;
   }));
-  const [sky, env, sun, roof, gravel, plaster, paint, metal, pavers, asphalt, props, arms, legs, suit, guard, car, traffic, trafficImage, wheel, door] = await Promise.all([
+  const [sky, env, sun, roof, gravel, plaster, paint, metal, pavers, asphalt, props, arms, legs, suit, guard, car, traffic, trafficImage, wheel, door, less] = await Promise.all([
     bright('sky'), bright('env'),
     track('sun.json', file('sun.json').then((r) => r.json() as Promise<Art['sun']>)),
     photos('roof'), photos('gravel'), photos('plaster'), photos('paint'), photos('metal'), photos('pavers'), photos('asphalt'),
-    model('props'), model('arms'), model('legs'), model('suit'), GUARD ? model('guard') : null, model('car'), model('traffic'), photo('traffic.jpg'), numbers('wheel.bin'), numbers('door.bin'),
+    model('props'), model('arms'), model('legs'), model('suit'), GUARD ? model('guard') : null, model('car'), model('traffic'), photo('traffic.jpg'), numbers('wheel.bin'), numbers('door.bin'), power.light ? numbers('thin.bin') : null,
   ]);
+  if (less) thin(less, { arms: arms.scene, suit: suit.scene, car: car.scene, traffic: traffic.scene });
   sky.wrapS = env.wrapS = RepeatWrapping;
   sky.minFilter = sky.magFilter = LinearFilter;
   sky.generateMipmaps = false;

@@ -298,7 +298,7 @@ async function main() {
   // &level=<1 to 3>: checks of the smaller levels.
   const level = power.start(query.get('level') ?? (query.size && !query.has('trace') ? '3' : null));
   const game = new Game(art, renderer), controls = new Controls(canvas);
-  const picture = new Picture(renderer, game.scene, game.camera, new Set([...(query.get('without') ?? '').split(','), ...(level === 1 ? ['ao', 'rays'] : [])]));
+  const picture = new Picture(renderer, game.scene, game.camera, new Set([...(query.get('without') ?? '').split(','), ...(level === 1 ? ['ao', 'rays', 'steps'] : [])]));
   game.onSplash = (k, mud) => picture.lens.splash(k, mud); game.onDrop = () => picture.lens.rain(); game.onDrench = () => picture.lens.drench();
   game.onDry = () => picture.lens.reset();
   game.onTravel = (dt, x, y, z) => { if (Math.abs(z) < 60) picture.lens.move(dt, game.camera, x, y, z); };
@@ -366,7 +366,7 @@ async function main() {
   if (query.has('tour')) { const other = place === 'city' ? 'forest' : 'city'; await game.world.enter(other, () => {}); game.begin(4, true); game.frame(0, controls); await warm(0.9, 4); await join(); await game.world.enter(place, () => {}); game.world.weather.choose(asked, true); game.tours = true; if (query.has('hop')) game.hop = Number(query.get('hop')); }
   const loaded = Math.round(performance.now());
 
-  if (window.shell && (query.has('bench') || query.has('shots') || query.has('film') || query.has('hear') || query.has('studio') || query.has('reel'))) {
+  if (window.shell && (query.has('bench') || query.has('cost') || query.has('shots') || query.has('film') || query.has('hear') || query.has('studio') || query.has('reel'))) {
     ui.ready(); if (query.has('film') || query.has('shots')) ui.clear();
     const { check } = await import('./game/check');
     window.shell.report({ loaded, ...(await check(game, renderer, picture, controls, ui, query) as object) });

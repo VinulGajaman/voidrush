@@ -38,14 +38,22 @@ const softEdges = (most: number): N => Fn(({ depthTexture, shadowCoord, shadow }
   // How far away is what stands in the light here?
   const sum = float(0).toVar(), hits = float(0).toVar(), search = float(most).mul(0.55).div(across);
   // The middle is always asked too: a thin shadow that only some dots notice would become a pattern of dots.
-  for (let i = 0; i < 5; i++) {
-    const d = T3.textureLoad(depthTexture, T3.ivec2(at.add(i < 4 ? spot(i, 4).mul(search) : vec2(0)).clamp(0, 0.9999).mul(size))).r, gap = shadowCoord.z.sub(d), in1 = step(0.00004, gap);
+  // A small computer asks fewer places: the dots turn from picture to picture, and many pictures in a row make it as smooth.
+  const [ask, take] = power.level === 1 ? [3, 3] : [5, 6];
+  for (let i = 0; i < ask; i++) {
+    const d = T3.textureLoad(depthTexture, T3.ivec2(at.add(i < ask - 1 ? spot(i, ask - 1).mul(search) : vec2(0)).clamp(0, 0.9999).mul(size))).r, gap = shadowCoord.z.sub(d), in1 = step(0.00004, gap);
     sum.addAssign(gap.mul(in1)); hits.addAssign(in1);
   }
   const edge = max(sum.div(hits.max(1)).mul(deep).mul(WIDE).min(most).div(across), float(1.35).div(size)).toVar(), light = float(0).toVar();
-  for (let i = 0; i < 6; i++) light.addAssign(texture(depthTexture, at.add(spot(i, 6).mul(edge))).compare(shadowCoord.z));
-  return light.div(6);
+  for (let i = 0; i < take; i++) light.addAssign(texture(depthTexture, at.add(spot(i, take).mul(edge))).compare(shadowCoord.z));
+  return light.div(take);
 });
+
+/**
+ * Which of the three shadow areas are drawn in a picture. The near one every time and the others in turns; on a small computer the near one
+ * every other time and the others in the pictures between, so that every picture is about the same work.
+ */
+export const turnOf = (count: number, area: number, level: number) => level > 1 ? area === 0 || count % (3 * area) === area - 1 : area === 0 ? count % 2 === 0 : count % 6 === (area === 1 ? 1 : 3) || (area === 1 && count % 6 === 5);
 
 /** Sky, sun, shadows and haze. */
 /**
@@ -203,7 +211,7 @@ export class Air {
       // Shadows must touch what throws them: the offset is as small as the dots of each area allow.
       shadow.bias = [-0.000012, -0.00003, -0.00012][i]; shadow.normalBias = [0.012, 0.035, 0.12][i];
       shadow.camera.layers.mask = LAYER.shadows[i];
-      if (i > 0 && !moved && this.count % (3 * i) !== i - 1 && this.seen[i].angleTo(camera.quaternion) < 0.06) return;
+      if (!moved && !turnOf(this.count, i, power.level) && this.seen[i].angleTo(camera.quaternion) < (i ? 0.06 : 0.02)) return;
       shadow.needsUpdate = true;
       this.seen[i].copy(camera.quaternion);
     });
