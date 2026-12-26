@@ -1,4 +1,4 @@
-import { EqualDepth, type Material, type RenderTarget, NoToneMapping, RenderPipeline, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGPURenderer, AgXToneMapping, SRGBColorSpace } from 'three/webgpu';
+import { EqualDepth, type Material, type RenderTarget, NoToneMapping, RedFormat, RenderPipeline, UnsignedByteType, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGPURenderer, AgXToneMapping, SRGBColorSpace } from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -47,10 +47,12 @@ export class Picture {
       const size = lit.setSize.bind(lit), known = (renderer as unknown as { _textures: { get(t: RenderTarget): { depthInitialized?: boolean } } })._textures;
       lit.setSize = (w: number, h: number) => { size(w, h); known.get(lit.renderTarget).depthInitialized = true; };
     }
+    // Directions are only asked for by the shading of corners; without it that picture is as small as it can be.
+    if (without.has('ao')) { first.renderTarget.texture.format = RedFormat; first.renderTarget.texture.type = UnsignedByteType; }
     first.name = 'First'; lit.name = 'Lit'; if (reuse && !without.has('exact')) exact(renderer, lit.renderTarget);
     first.transparent = false;
     // The fine bumps of the surfaces are left to the lit pass: soft corners do not need them, and working them out twice cost a tenth of every picture.
-    first.setMRT(mrt({ output: vec4(packNormalToOctahedral(normalViewGeometry), 1, 1), velocity: vec3(velocity, velocityViewZ) }));
+    first.setMRT(mrt({ output: without.has('ao') ? vec4(0) : vec4(packNormalToOctahedral(normalViewGeometry), 1, 1), velocity: vec3(velocity, velocityViewZ) }));
     const data = first.getTextureNode(), depth = first.getTextureNode('depth'), motion = first.getTextureNode('velocity');
     const direction = sample((uv: N) => unpackOctahedralToNormal(data.sample(uv).xy));
 
@@ -65,7 +67,7 @@ export class Picture {
     let c: N = lit.getTextureNode();
     if (!without.has('taa')) {
       const smooth: N = taau(c, depth, motion, camera);
-      smooth.currentFrameWeight = 0.06; keen(smooth._historyTextureNode, smooth.beautyNode);
+      smooth.currentFrameWeight = 0.06; keen(smooth._historyTextureNode, smooth.beautyNode, without.has('steps'));
       // As it comes, the smoothing takes the whole world for standing still. Whatever travels with the eyes, the own hands, the cabin, the car,
       // then counts as new in every picture and is never smoothed. Every dot knows how far it came nearer, so that is what is compared.
       const old: N = smooth._reprojection, find = old.getHistoryUV.bind(old); let texel: N = null;
@@ -152,10 +154,14 @@ export class Picture {
     if (without.has('all')) { this.line = new RenderPipeline(renderer, renderOutput(vec4(motion.x.abs().mul(12), motion.y.abs().mul(12), motion.z.abs().mul(2), 1), 0, '')); return; }
     this.line = new RenderPipeline(renderer, Fn(() => {
       const grain = fract(sin(dot(screenUV.add(fract(shared.time.mul(7.13))), vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
+      const kept = crisp.rgb.toVar();
+      // Only while it blows away.
+      If(this.gone.greaterThan(0), () => {
       const at = screenUV.mul(vec2(1.78, 1)), drift = vec2(0.1, 0.16).mul(this.gone);
-      const flakes = noise(at.mul(0.42).add(drift)).z.mul(0.5).add(noise(at.mul(1.7).add(drift.mul(1.6))).w.mul(0.3)).add(length(screenUV.sub(0.5)).oneMinus().mul(0.35)).sub(0.1);
+      const flakes = noise(at.mul(0.42).add(drift)).level(0).z.mul(0.5).add(noise(at.mul(1.7).add(drift.mul(1.6))).level(0).w.mul(0.3)).add(length(screenUV.sub(0.5)).oneMinus().mul(0.35)).sub(0.1);
       const line = this.gone.mul(1.25).sub(0.12), left = smoothstep(line, line.add(0.02), flakes), ember = smoothstep(line.add(0.09), line.add(0.01), flakes).mul(left).mul(smoothstep(0, 0.06, this.gone));
-      const kept = mix(vec3(0.016, 0.022, 0.03), crisp.rgb, left).add(vec3(1, 0.5, 0.2).mul(ember.mul(ember)).mul(0.9));
+      kept.assign(mix(vec3(0.016, 0.022, 0.03), kept, left).add(vec3(1, 0.5, 0.2).mul(ember.mul(ember)).mul(0.9)));
+      });
       const edge = this.bars.mul(0.118), open = smoothstep(edge.sub(0.0008), edge, min(screenUV.y, screenUV.y.oneMinus())).max(step(this.bars, 0.001));
       return vec4(kept.add(grain.mul(0.024)).mul(open), 1);
     })());
@@ -185,7 +191,7 @@ export class Picture {
  * away, and after ten pictures in motion a wood is a painting. This curve through sixteen dots, in five reads, keeps it.
  * What is remembered must also still be possible: a drop that flew past the eyes would otherwise stay behind for some pictures as a stain of dots.
  */
-function keen(last: N, seen: N) {
+function keen(last: N, seen: N, lean = false) {
   const plain = last.sample.bind(last);
   last.sample = (at: N) => {
     const size = vec2(last.size()), p = at.mul(size), mid = p.sub(0.5).floor().add(0.5).toVar(), f = p.sub(mid).toVar();
@@ -198,7 +204,7 @@ function keen(last: N, seen: N) {
     // A quarter of the soft reading stays in: falling water and spray, which nothing can follow, would otherwise turn to grain.
     const was = mix(sum.div(all).clamp(least, most), plain(at).level(0), 0.25), whole = T3.ivec2(seen.size()), dot0 = T3.ivec2(uv().mul(vec2(whole)));
     let dark: N = null, light: N = null;
-    for (const [x, y] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [-1, 0], [1, 0], [0, 1]]) { const c = seen.load(dot0.add(T3.ivec2(x, y)).clamp(T3.ivec2(0), whole.sub(1))).toVar(); dark = dark ? dark.min(c) : c; light = light ? light.max(c) : c; }
+    for (const [x, y] of [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1], ...(lean ? [] : [[-1, -1], [1, -1], [-1, 1], [1, 1]])]) { const c = seen.load(dot0.add(T3.ivec2(x, y)).clamp(T3.ivec2(0), whole.sub(1))).toVar(); dark = dark ? dark.min(c) : c; light = light ? light.max(c) : c; }
     return was.clamp(dark.mul(0.55), light.mul(1.5).add(0.01));
   };
 }

@@ -2,7 +2,7 @@ import { shared } from './game/surface';
 import { type Camera, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import { Adapt, Beat, budgetOf, slowestOf } from './game/adapt';
 import { calmDown, stir } from './game/calm';
-import { Clock } from './game/clock';
+import { Clock, guess } from './game/clock';
 import { Builder } from './game/build';
 import { loadArt, type Art } from './game/assets';
 import { Picture } from './game/picture';
@@ -19,6 +19,7 @@ import { learn, learned, reportDistance, saveSettings, settings } from './game/s
 import { Coach } from './game/coach';
 import { Board } from './game/board';
 import { power } from './game/power';
+import { levelOf, probe } from './game/probe';
 import { Ui } from './game/ui';
 import { Cinema } from './game/cinema';
 import { World } from './game/world';
@@ -285,6 +286,10 @@ async function main() {
   renderer.shadowMap.type = PCFShadowMap;
   await renderer.init(); if (!query.has('restless')) calmDown(renderer);
 
+  // &level=<1 to 3>: checks of the smaller levels.
+  const { vendor, architecture } = adapter.info, card = `${vendor}${architecture}`.replace(/\W/g, '').slice(0, 16) || 'unknown', only = query.get('level') ?? (query.size && !query.has('trace') ? '3' : null);
+  let tested = 0; if (!only && (query.has('probe') || !power.knows(card))) { const ms = await probe((renderer.backend as unknown as { device: GPUDevice }).device).catch(() => 0); tested = ms; power.meet(card, levelOf(ms)); }
+  const level = power.start(only);
   const cinema = new Cinema(), films = !query.size || query.has('cinema'), builder = new Builder(renderer);
   let art: Art;
   ui.loading(0);
@@ -295,8 +300,6 @@ async function main() {
     missing(e);
     return;
   }
-  // &level=<1 to 3>: checks of the smaller levels.
-  const level = power.start(query.get('level') ?? (query.size && !query.has('trace') ? '3' : null));
   const game = new Game(art, renderer), controls = new Controls(canvas);
   const picture = new Picture(renderer, game.scene, game.camera, new Set([...(query.get('without') ?? '').split(','), ...(level === 1 ? ['ao', 'rays', 'steps'] : [])]));
   game.onSplash = (k, mud) => picture.lens.splash(k, mud); game.onDrop = () => picture.lens.rain(); game.onDrench = () => picture.lens.drench();
@@ -509,7 +512,7 @@ async function main() {
   renderer.onDeviceLost = () => { lost = true; power.gaveUp(); document.exitPointerLock(); ui.message('The graphics card stopped', 'Your best runs are safe. Start the game again to go on.', ['reload', 'Start again']); };
 
   const timer = new Clock(renderer);
-  let gpu = 6;
+  let gpu = 6, timed = false, tick = 1000 / 60;
   // &trace=<seconds>: writes down every picture from the first one of the menu on.
   const tracing = window.shell && query.has('trace') ? Number(query.get('trace')) : 0, trace: number[][] = [], memory: number[][] = [], late: string[] = [], t00 = performance.now();
   // Every shader should be there before the run begins: the check writes down which one was not.
@@ -539,7 +542,7 @@ async function main() {
     const send = (type: string, code: string) => dispatchEvent(new KeyboardEvent(type, { code })), codes: Record<string, string> = { Space: 'Space', W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD' };
     setInterval(() => { const l = game.lesson, t = l?.task && l.done < 0 ? l.task : null; if (t?.id !== id) { id = t?.id ?? ''; seen = 0; if (key) { send('keyup', key); key = ''; } } if (!t) return; if (++seen === 24) send('keydown', (key = codes[t.caps.at(-1)!])); }, 50);
   }
-  const heard = beat.find(); adapt.budget = budgetOf(heard); adapt.slowest = slowestOf(heard); if (query.has('trace')) console.info('budget', adapt.budget.toFixed(2));
+  const heard = (tick = beat.find()); adapt.budget = budgetOf(heard); adapt.slowest = slowestOf(heard); if (query.has('trace')) console.info('budget', adapt.budget.toFixed(2));
   last = performance.now();
   renderer.setAnimationLoop(() => {
     const run = state === 'play' || state === 'travel'; if (run !== controls.free) { controls.free = run; document.body.classList.toggle('run', run); }
@@ -576,7 +579,7 @@ async function main() {
     timer.begin();
     game.reflect(dt);
     picture.render(dt, game.head.rush, game.jumped, state === 'title' ? Math.max(0.35, game.slow) : game.slow, game.seat.filmed);
-    void timer.end().then((ms) => { if (ms) gpu += (ms - gpu) * 0.06; });
+    const gap = dt * 1000, own = performance.now() - now; void timer.end().then((ms) => { if (ms) { timed = true; gpu += (ms - gpu) * 0.06; } else if (!timed) gpu += (guess(gap, own, tick) - gpu) * 0.06; });
     if (adapt.update(gpu, dt)) { picture.setScale(adapt.scale); settings.scale = Math.max(2, adapt.index); saveSettings(); }
     if (power.update(gpu, adapt.lowest, adapt.highest, dt)) fit();
     if (tracing) {
@@ -584,7 +587,7 @@ async function main() {
       trace.push([now - t00, dt * 1000, performance.now() - now, r.s, programs.size, adapt.scale, gpu, t1 - now, t2 - t1, performance.now() - t2].map((x) => +x.toFixed(2)));
       // &snap=<seconds>,<seconds>…: pictures of what is seen then, menu and all.
       if (snaps.length && now - t00 > snaps[0] * 1000) { snaps.shift(); void window.shell!.shot(`s${String(shots++).padStart(2, '0')}`); }
-      if (now - t00 > tracing * 1000) window.shell!.report({ loaded, trace, memory, late });
+      if (now - t00 > tracing * 1000) window.shell!.report({ loaded, trace, memory, late, card, tested, level });
     }
   });
 }

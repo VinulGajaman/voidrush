@@ -1,5 +1,8 @@
 import type { WebGPURenderer } from 'three/webgpu';
 
+/** Where a card cannot be timed: what it may need, from the time between two pictures, the work of the processor and the beat of the screen. In ms. */
+export const guess = (gap: number, own: number, beat: number) => (gap > beat * 1.4 && gap > 18 && gap < 250 && own < gap * 0.7 ? gap * 0.92 : 10);
+
 interface Timer { begin: bigint | null; finish: bigint | null; lost: boolean; promise: Promise<unknown> }
 interface Backend { beginTimer(): Timer | null; endTimer(t: Timer | null): Promise<unknown> }
 

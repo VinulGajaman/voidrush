@@ -4,6 +4,8 @@ import { saveSettings, settings } from './settings';
 export type Level = 1 | 2 | 3;
 /** The size in lines each level is drawn at; the screen makes it larger. */
 const LINES: Record<Level, number> = { 1: 720, 2: 900, 3: 1080 };
+/** Where even the lowest level is too much. */
+const SMALL = 600;
 const FIXED: Record<string, Level> = { best: 3, balanced: 2, fast: 1 };
 
 /** How much the graphics card is asked to do. On 'auto' the game finds out by itself and remembers it for the next time. */
@@ -14,7 +16,13 @@ export const power = {
     this.auto = !only && settings.graphics === 'auto'; this.level = only ? (Number(only) as Level) : FIXED[settings.graphics] ?? settings.power;
     return this.level;
   },
-  get lines() { return LINES[this.level]; },
+  get lines() { return this.level === 1 && settings.small ? SMALL : LINES[this.level]; },
+  /** Is this card known already? If not, it is tested before anything is made, so that the first run is not the worst one. */
+  knows(card: string) { return settings.graphics !== 'auto' || settings.card === card; },
+  /** `level`: what a short test of the card says. */
+  meet(card: string, level: Level) {
+    settings.power = settings.card ? level : (Math.min(level, settings.power) as Level); settings.card = card; settings.small = false; settings.scale = Math.min(settings.scale, [0, 0, 4, 5][settings.power]); if (level === 3 && settings.power === 3) settings.scale = 5; saveSettings();
+  },
   get shadow() { return this.level === 1 ? 1024 : 2048; },
   /** How well surfaces seen edge-on keep their drawing. On a small picture two steps look like eight and cost far less. */
   get grip() { return this.level === 1 ? 2 : 8; },
@@ -31,7 +39,9 @@ export const power = {
   update(gpu: number, bottom: boolean, top: boolean, dt: number) {
     if (!this.auto) return false;
     this.slow = bottom && gpu > 15 ? this.slow + dt : 0; this.fast = top && gpu < 5 ? this.fast + dt : 0;
-    if (this.slow > 2 && this.level > 1) this.level = (this.level - 1) as Level; else if (this.fast > 25 && this.level < 3) this.level = (this.level + 1) as Level; else return false;
+    const least = this.level === 1;
+    if (least && settings.small && this.fast > 25) settings.small = false; else if (least && !settings.small && this.slow > 3 && gpu > 30) settings.small = true;
+    else if (this.slow > 2 && !least) this.level = (this.level - 1) as Level; else if (this.fast > 25 && this.level < 3) this.level = (this.level + 1) as Level; else return false;
     this.slow = this.fast = 0; settings.power = this.level; saveSettings(); return true;
   },
 };

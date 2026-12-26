@@ -8,6 +8,8 @@ export interface Settings {
   calmFlips: boolean; slowMotion: boolean; lens: boolean;
   /** 'auto', 'best', 'balanced' or 'fast', and the level that 'auto' has found. */
   graphics: string; power: 1 | 2 | 3;
+  /** The graphics card that was found for, and whether even the lowest level had to become smaller. */
+  card: string; small: boolean;
   /** 'auto', or the name of the only weather. */
   weather: string;
   /** Where the runs begin. */
@@ -16,7 +18,7 @@ export interface Settings {
   filmSeen: boolean;
 }
 
-const DEFAULTS: Settings = { shake: 1, bob: 1, roll: 1, look: 1, volume: 0.8, music: 0.5, light: 1, scale: 5, calmFlips: false, slowMotion: true, lens: true, graphics: 'auto', power: 3, weather: 'auto', map: 'city', filmSeen: false };
+const DEFAULTS: Settings = { shake: 1, bob: 1, roll: 1, look: 1, volume: 0.8, music: 0.5, light: 1, scale: 5, calmFlips: false, slowMotion: true, lens: true, graphics: 'auto', power: 3, card: '', small: false, weather: 'auto', map: 'city', filmSeen: false };
 
 const read = <T,>(key: string, fallback: T): T => {
   try { return JSON.parse(localStorage.getItem(key) ?? '') as T; } catch { return fallback; }
