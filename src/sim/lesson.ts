@@ -108,7 +108,7 @@ export class Lesson {
   private bot: Bot; private due: { task: Task; input: Input; skill: Skill; /** Where to run to, and how far that was. */ x?: number; far?: number } | null = null; private armed: Skill | null = null;
   private pace = 1; private leaning = 0; private solved = false;
   private readonly out: Input = { steer: 0, jump: false, down: false, up: false };
-  private schooling = false; private rode = 0; private own = 0; /** Up to here the teacher has pressed every key. */ private passed = -Infinity; private taught = 0; private off = false; private leads = false; private stale = 0;
+  private schooling = false; private rode = 0; private own = 0; /** Up to here the teacher has pressed every key. */ private passed = -Infinity; private taught = 0; private off = false; private leads = false; /** On the way to a rope or a cable: nobody runs or flies past it. */ private roping = false; private stale = 0;
 
   constructor(private course: Course, known: Iterable<string>) { this.known = new Set(known); this.bot = new Bot(course); this.bot.plain = true; }
   /** The run has gone over into the other world. */
@@ -155,7 +155,7 @@ export class Lesson {
     if (this.done >= 0) { this.done += dt; const next = this.due && !this.solved ? this.due.task : null; if (this.done > (next ? BREAKS : 0.55)) this.show(next); }
     const p = this.at(r.s), was = this.schooling; this.schooling = !!p?.school && r.mode !== 'dead';
     if (was && !this.schooling && r.mode !== 'dead' && !this.off && !this.course.placed.some((q) => q.school && q.s0 > r.s)) this.finished = true;
-    if (r.mode === 'dead') { this.show(null); this.due = null; this.armed = null; this.pace = 1; return 1; }
+    if (r.mode === 'dead') { this.show(null); this.due = null; this.armed = null; this.roping = false; this.pace = 1; return 1; }
     let goal = 1; const due = this.off ? null : this.due; if (!due) this.stale = 0;
     if (due) {
       goal = 0;
@@ -215,7 +215,7 @@ export class Lesson {
         if (due.x !== undefined ? Math.sign(out.steer) === due.input.steer : due.task.hold && this.held > 0 && (r.mode === 'car' || r.mode === 'bike' || r.mode === 'fly')) return out;
         return null;
       }
-      this.due = null; this.solved = false; if (due.input.jump) out.jump = true; if (due.input.down) out.down = true; if (due.input.steer) out.steer = due.input.steer; return out;
+      this.due = null; this.solved = false; if (due.input.jump) out.jump = true; if (due.input.down) out.down = true; if (due.input.steer) out.steer = due.input.steer; else if (this.roping && Math.sign(out.steer) === Math.sign(r.x)) out.steer = 0; return out;
     }
     if (this.off && !this.leads) return out;
     if (r.mode === 'car' || r.mode === 'bike' || r.mode === 'fly') return this.ride(r, out);
@@ -226,7 +226,9 @@ export class Lesson {
       this.leads = false; return out;
     }
     // Rope and cable hang in the middle, and whoever sees them for the first time does not know how far the hands reach.
-    if (p && !p.school && r.mode === 'run' && Math.abs(r.x) > 1.1) { const c = p.cues.find((q) => q.press && q.s > r.s), skill = c && skillOf(p, c); if (c && (skill === 'rope' || skill === 'zip') && !this.known.has(skill) && c.s < r.s + 1.8 * r.vs) out.steer = -Math.sign(r.x); }
+    if (r.mode !== 'run' && r.mode !== 'air') this.roping = false;
+    if (p && !p.school && r.mode === 'run') { const c = p.cues.find((q) => q.press && q.s > r.s), skill = c && skillOf(p, c); if (c && (skill === 'rope' || skill === 'zip') && !this.known.has(skill) && c.s < r.s + 1.8 * r.vs) { this.roping = true; if (Math.abs(r.x) > 1.1) out.steer = -Math.sign(r.x); } }
+    if (this.roping && Math.sign(out.steer) === Math.sign(r.x)) out.steer = 0;
     // At a wall the hands of the teacher lead the way there and along it; everywhere else on the first stretch only whoever does not steer is led.
     if (r.mode !== 'air' && r.mode !== 'wall') this.leaning = 0;
     if (p?.school) { const led = FIRST[p.name] === 'wall'; if (led ? r.mode !== 'air' || this.leaning : !out.steer && (p.name !== 'turn' || r.s > p.s0 + 59)) out.steer = b.steer; else if (led) out.steer = 0; }

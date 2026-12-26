@@ -108,6 +108,12 @@ describe('after the first run', () => {
       expect(g.r.mode, `${area} from ${x}: ${g.r.cause}`).toBe(area === 'rope' || area === 'vine' ? 'swing' : 'zip');
     }
   });
+  it('the rope and the cable are caught also by those who never let go of A or D', () => {
+    for (const [map, area] of [['city', 'rope'], ['city', 'zipline'], ['forest', 'vine'], ['forest', 'cable']] as const) for (const side of ['A', 'D'] as Cap[]) for (let from = 16; from < 45; from += 2) for (const after of [0.1, 0.4]) {
+      const g = teach({ map, known: BASICS, after, course: { school: undefined, only: [area], plain: true }, seconds: 30, keys: (_l, r, _t, due) => new Set<Cap>([...due, ...(r.s > from ? [side] : [])]), until: (_l, r) => r.mode === 'swing' || r.mode === 'zip' });
+      expect(g.r.mode, `${area} ${side} from ${from}, ${after}: ${g.r.cause}`).toBe(area === 'rope' || area === 'vine' ? 'swing' : 'zip');
+    }
+  });
   it('the rope and the cable are explained when they come, once each', () => {
     const g = teach({ known: BASICS, course: { school: undefined, only: ['rope', 'zipline'] }, seconds: 40, keys: (_l, r, _t, due) => (r.mode === 'swing' && Math.sin(r.angle) > 0.6 && r.spin > 0 ? new Set<Cap>(['Space']) : due), until: (l) => l.known.has('rope') && l.known.has('zip') });
     expect(g.shown).toEqual(['rope', 'zip']); expect(kinds(g.r)).toContain('rope');
