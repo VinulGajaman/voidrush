@@ -22,6 +22,33 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070a; col
 #style em { display: block; font-style: normal; color: var(--paint); }
 #hint { position: absolute; left: 50%; top: 9vh; transform: translateX(-50%); padding: 0.5em 0.9em; border-radius: 6px; background: #14181bc4; font-size: clamp(17px, 2.5vh, 27px); white-space: nowrap; opacity: 0; transition: opacity 0.25s; text-shadow: none; }
 #hint.on { opacity: 1; }
+/* ---------- the first run: a small keyboard, and the key that is needed is made of light ---------- */
+#coach { --k: clamp(48px, 7.8vh, 90px); position: absolute; left: 0; right: 0; bottom: 0; padding: 14vh 0 6vh; display: grid; grid-template-columns: auto minmax(0, 19em); justify-content: center; align-items: center; column-gap: calc(var(--k) * 0.8); font-size: clamp(15px, 2.1vh, 23px); font-weight: 300; background: linear-gradient(0deg, #04070be0, #04070ba6 46%, #04070b00); opacity: 0; transform: translateY(2.4vh); transition: opacity 0.22s, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+#coach.on { opacity: 1; transform: none; }
+.board { display: grid; grid-template-columns: repeat(3, var(--k)); grid-auto-rows: var(--k); gap: calc(var(--k) * 0.14); grid-area: 1 / 1 / 4 / 2; }
+.cap { position: relative; } .cap.w { grid-area: 1 / 2; } .cap.a { grid-area: 2 / 1; } .cap.s { grid-area: 2 / 2; } .cap.d { grid-area: 2 / 3; } .cap.space { grid-area: 3 / 1 / 4 / 4; }
+.cap > * { position: absolute; inset: 0; --c: calc(var(--k) * 0.2); clip-path: polygon(0 0, calc(100% - var(--c)) 0, 100% var(--c), 100% 100%, var(--c) 100%, 0 calc(100% - var(--c))); }
+/* The well stays, the cap above it goes down into it. */
+.cap i { top: 12%; background: #020406; } .cap b { bottom: 8%; display: grid; place-items: center; background: linear-gradient(#27333f, #151d26); color: #e9eef2a6; font-weight: 400; font-size: calc(var(--k) * 0.4); text-shadow: none; transition: transform 0.07s; }
+.cap.down b { transform: translateY(9%); background: linear-gradient(#33424f, #202b36); color: #fff; }
+.cap.due i { background: #1f5f8b; } .cap.due b { background: linear-gradient(160deg, #fff, #a9dafa 42%, #58abe0); color: #04121d; font-weight: 600; animation: press 1.1s cubic-bezier(0.5, 0, 0.3, 1) infinite; }
+.cap.due.hold b { animation-name: press-long; animation-duration: 1.9s; } .cap.due.down b { animation: none; }
+.cap::before { content: ""; position: absolute; inset: calc(var(--k) * -0.55); background: radial-gradient(closest-side, #8fcdf780, #8fcdf700); opacity: 0; } .cap.space::before { inset: calc(var(--k) * -0.6) calc(var(--k) * -0.5); } .cap.due::before { opacity: 1; }
+/* How far a key is held. */
+.cap u { display: none; } .cap.due.hold u { display: block; top: auto; bottom: 8%; height: 12%; background: #04121d; clip-path: none; transform: scaleX(0); transform-origin: 0 50%; }
+@keyframes press { 0%, 46%, 100% { transform: none; } 62%, 78% { transform: translateY(9%); } }
+@keyframes press-long { 0%, 16%, 100% { transform: none; } 28%, 86% { transform: translateY(9%); } }
+/* The right key: it breaks into splinters. */
+.cap s { opacity: 0; background: linear-gradient(160deg, #fff, #8fcdf7 60%, #3f8fc4); clip-path: polygon(20% 30%, 52% 0, 74% 62%, 34% 100%); --x: 0; --y: -90%; --r: 40deg; }
+.cap s:nth-of-type(1) { --x: -95%; --y: -70%; --r: -80deg; } .cap s:nth-of-type(2) { --x: 100%; --y: -85%; --r: 70deg; } .cap s:nth-of-type(3) { --x: -70%; --y: 55%; --r: 130deg; } .cap s:nth-of-type(4) { --x: 85%; --y: 40%; --r: -120deg; } .cap s:nth-of-type(5) { --x: 15%; --y: -125%; --r: 25deg; } .cap s:nth-of-type(6) { --x: -20%; --y: 90%; --r: -40deg; }
+.broken .cap.due s { animation: splinter 0.55s cubic-bezier(0.1, 0.7, 0.3, 1); } .broken .cap.due b { animation: none; opacity: 0; } .broken .cap.due::before { animation: out 0.4s forwards; } .broken .cap.due u { opacity: 0; } .broken .cap.due i { background: #0b2233; }
+@keyframes splinter { from { opacity: 1; transform: scale(0.75); } to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(0.3); } }
+@keyframes out { to { opacity: 0; } }
+.say { grid-area: 2 / 2; align-self: center; } .say strong { display: block; font-size: 2.3em; font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; color: #fff; } .say span { display: block; min-height: 1.4em; margin-top: 0.45em; line-height: 1.4; color: #e9eef2d9; }
+#coach ol { grid-area: 1 / 2; align-self: end; display: flex; gap: 0.35em; margin: 0; padding: 0; list-style: none; opacity: 0; } #coach li { width: 1.15em; height: 0.24em; background: #e9eef238; clip-path: polygon(0 0, 100% 0, calc(100% - 0.12em) 100%, 0 100%); transition: background 0.3s; } #coach li.known { background: var(--paint); }
+#coach .skip { grid-area: 3 / 2; align-self: end; display: flex; align-items: center; gap: 0.7em; margin: 0; font-size: 0.8em; color: #e9eef2b3; opacity: 0; } #coach ol.on, #coach .skip.on { opacity: 1; }
+#coach.bye { grid-template-columns: auto; text-align: center; } #coach.bye > :not(.say) { display: none; } .bye .say { grid-area: 1 / 1; } .bye .say strong { font-size: 3em; }
+
 #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(75% 75%, #14181b00 45%, #14181b); }
 
 #screen:empty { display: none; }

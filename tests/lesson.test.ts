@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Bot } from '../src/sim/bot';
 import { Course, type CourseOptions, type MapName } from '../src/sim/course';
 import { BASICS, Lesson, lessonsFor, TASKS, type Cap } from '../src/sim/lesson';
 import { Runner } from '../src/sim/runner';
@@ -16,7 +17,7 @@ function teach(o: Pupil = {}) {
   for (; t < (o.seconds ?? 90) && r.mode !== 'dead' && !o.until?.(lesson, r); t += 1 / 60) {
     const now = lesson.task && lesson.done < 0 ? lesson.task : null; if (now && now.id !== last) { shown.push(now.id); seen = t; } last = now?.id ?? '';
     // Somebody who sees two keys next to each other takes the one toward the wall, or any.
-    const toward = r.mode === 'air' ? 'D' : 'A', due = new Set<Cap>(now && t - seen > (o.after ?? 0.8) ? [now.caps.length > 1 ? toward : now.caps[0]] : []), keys = o.keys?.(lesson, r, t, due) ?? due;
+    const toward = r.mode === 'air' ? 'D' : 'A', due = new Set<Cap>(now && t - seen > (o.after ?? 0.8) ? [now.caps.includes(toward) ? toward : now.caps[0]] : []), keys = o.keys?.(lesson, r, t, due) ?? due;
     const fresh = (c: Cap) => keys.has(c) && !before.has(c); input.jump ||= fresh('Space'); input.down ||= fresh('S'); input.up = keys.has('W'); input.steer = (keys.has('D') ? 1 : 0) - (keys.has('A') ? 1 : 0); before = new Set(keys);
     if (r.mode === 'car' || r.mode === 'bike' || r.mode === 'fly') input.down = keys.has('S');
     const pace = lesson.look(r, input, 1 / 60); slowest = Math.min(slowest, pace); if (pace < 0.02 && now) stood[now.id] = (stood[now.id] ?? 0) + 1 / 60;
@@ -35,6 +36,11 @@ describe('the first run', () => {
     expect(g.learned).toEqual(BASICS); for (const k of BASICS) expect(g.shown).toContain(k);
     expect(g.t).toBeLessThan(75); expect(g.jumped).toBeLessThan(0.02); expect(g.lesson.progress).toBe(BASICS.length);
     for (const e of ['wall', 'swing', 'flip', 'slide', 'vault']) expect(kinds(g.r), e).toContain(e); expect(kinds(g.r)).not.toContain('stumble');
+  });
+  it('shows one key after the other, in the order in which they are needed', () => {
+    const g = teach({ known: BASICS.filter((k) => k !== 'dive' && k !== 'flip'), until: (l) => l.finished }); expect(g.shown).toEqual(['high', 'dive', 'jump', 'jump', 'flip']);
+    // Pressed early, while time only begins to slow down: it counts, and is not asked for again.
+    for (const after of [0.02, 0.1, 0.2, 0.3, 0.45]) { const q = teach({ after, until: (l) => l.finished }); expect(q.shown.join(), String(after)).toBe('right,left,vault,jump,slide,slide,jump,wall,along,kick,climb,pull,vault,swing,fly,high,dive,jump,jump,flip'); }
   });
   it('waits as long as it takes', () => {
     const g = teach({ after: 6, seconds: 200, until: (l) => l.finished });
@@ -77,7 +83,15 @@ describe('car, bike and wings', () => {
   const ride = (map: MapName, course: CourseOptions, skills: string[]) => {
     const g = teach({ map, known: rest.filter((k) => !skills.includes(k)), course: { school: undefined, ...course }, seconds: 60, until: (l) => skills.every((k) => l.known.has(k)) }); expect([...g.shown].sort(), `${g.r.mode} ${g.r.cause}`).toEqual([...skills].sort()); expect(g.r.mode).not.toBe('dead'); return g;
   };
-  it('car', () => { ride('city', { only: ['drive'] }, ['wheel', 'nitro', 'brake']); });
+  it('car', () => { ride('city', { only: ['drive'] }, ['wheel', 'nitro']); });
+  it('car: the brake, with somebody at the wheel who can drive', () => {
+    let bot: Bot | null = null; const g = teach({ known: rest.filter((k) => k !== 'brake'), course: { school: undefined, only: ['drive'] }, seconds: 40, until: (l) => l.known.has('brake'),
+      keys: (l, r, _t, due) => { bot ??= new Bot((l as unknown as { course: Course }).course); const i = r.mode === 'car' ? bot.play(r) : null; return new Set<Cap>([...due, ...(i && i.steer > 0.3 ? ['D' as Cap] : i && i.steer < -0.3 ? ['A' as Cap] : [])]); } });
+    expect(g.shown).toEqual(['brake']); expect(g.r.mode).toBe('car');
+  });
+  it('whoever steers without being told is not told', () => {
+    const g = teach({ known: rest.filter((k) => k !== 'wheel'), course: { school: undefined, only: ['drive'] }, seconds: 40, until: (l) => l.known.has('wheel'), keys: (_l, r, t) => new Set<Cap>(r.mode === 'car' ? [Math.floor(t * 2) % 2 ? 'A' : 'D'] : []) }); expect(g.shown).toEqual([]); expect(g.learned).toEqual(['wheel']);
+  });
   it('bike', () => { const g = ride('forest', { only: ['ride'], dirt: ['hops'] }, ['lean', 'gas', 'hop']); expect(g.r.moto).toBeTruthy(); });
   it('wings', () => { ride('city', { only: ['fly'] }, ['bank', 'rise', 'sink']); });
 });

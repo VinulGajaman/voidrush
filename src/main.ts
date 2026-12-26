@@ -15,7 +15,8 @@ import { CATCH, Guard } from './game/guard';
 import { Nobody } from './game/nobody';
 import { Controls } from './game/input';
 import { Score } from './game/score';
-import { reportDistance, saveSettings, settings } from './game/settings';
+import { learn, learned, reportDistance, saveSettings, settings } from './game/settings';
+import { Coach } from './game/coach';
 import { Board } from './game/board';
 import { power } from './game/power';
 import { Ui } from './game/ui';
@@ -23,6 +24,7 @@ import { Cinema } from './game/cinema';
 import { World } from './game/world';
 import { Seat } from './car/seat';
 import { Bot } from './sim/bot';
+import { Lesson, lessonsFor, TASKS } from './sim/lesson';
 import { Course, type CourseOptions, type MapName } from './sim/course';
 import { Runner } from './sim/runner';
 import { readySky } from './game/air';
@@ -49,9 +51,13 @@ export class Game {
   readonly mirror = new Mirror();
   readonly flow = new TimeFlow();
   /** 0 to 1: how much time stands still. */
-  get slow() { return (1 - this.flow.scale) / 0.7; }
+  get slow() { return Math.min(1.25, (1 - this.flow.scale) / 0.7); }
   readonly sound = new Sound();
   score = new Score();
+  /** Teaches the moves, while there is still something to learn. */
+  lesson: Lesson | null = null;
+  /** The moves the player knows; null: all of them. */
+  known: string[] | null = null; onLearned: (known: Iterable<string>) => void = () => {};
   course!: Course;
   runner!: Runner;
   bot: Bot | null = null;
@@ -123,7 +129,7 @@ export class Game {
     if (!this.next) { const map = this.course.map === 'city' ? 'forest' : 'city'; const T0 = performance.now(); this.next = new Course(this.seed + 7919 * (this.visits + 1), { ...this.visit(map, this.visits + 1, r.time + (exit.s - r.s) / Math.max(8, r.vs)), from: { s: exit.s, y: exit.y, time: r.time } }); console.info(`T course ${performance.now() - T0}`); return; }
     this.world.prepare(this.next, exit.turn);
     if (r.s < exit.turn || r.mode === 'dead') return;
-    this.visits++; this.course = this.next; this.next = null; r.cross(this.course); if (this.bot) this.bot = new Bot(this.course); this.world.cross(this.course.map, exit.y);
+    this.visits++; this.course = this.next; this.next = null; r.cross(this.course); this.lesson?.enter(this.course); if (this.bot) this.bot = new Bot(this.course); this.world.cross(this.course.map, exit.y);
   }
 
   private told = -1;
@@ -139,9 +145,11 @@ export class Game {
 
   begin(seed: number, automatic: boolean, tour = false) {
     tour ||= this.tours; this.tour = tour; this.visits = 0; this.next = null; this.seed = seed;
-    this.course = new Course(seed, tour ? { ...this.visit(this.world.map, 0, 0), only: this.only } : { only: this.only, dirt: this.dirt, map: this.world.map, drive: automatic && this.world.map === 'city' ? 13 : undefined }); this.seat.tour = automatic;
+    const known = automatic ? null : this.known, school = known ? lessonsFor(this.world.map, new Set(known)) : undefined;
+    this.course = new Course(seed, tour ? { ...this.visit(this.world.map, 0, 0), only: this.only, school } : { only: this.only, school, dirt: this.dirt, map: this.world.map, drive: automatic && this.world.map === 'city' ? 13 : undefined }); this.seat.tour = automatic;
     this.runner = new Runner(this.course);
     this.bot = automatic ? new Bot(this.course) : null;
+    this.lesson = known ? new Lesson(this.course, known) : null; if (this.lesson?.over) this.lesson = null; const { lesson } = this; if (lesson) lesson.onLearned = () => this.onLearned(lesson.known);
     this.score = new Score();
     this.flow.reset();
     this.world.reset();
@@ -160,7 +168,7 @@ export class Game {
   /** Moves everything on by one picture. */
   frame(dt: number, controls: Controls) {
     const { runner: r, flow, view } = this; let course = this.course;
-    flow.enabled = settings.slowMotion;
+    const { lesson } = this; flow.enabled = settings.slowMotion && !lesson?.school;
     if (this.opening >= 0) {
       this.opening += dt;
       // Who presses jump or up wants to run at once.
@@ -168,9 +176,11 @@ export class Game {
       if (this.opening >= GO) { this.opening = -1; r.vs = 0.6; } else controls.used();
     }
     controls.driving = r.mode === 'car' || r.mode === 'fly' || r.mode === 'bike';
-    for (let n = this.opening >= 0 ? 0 : flow.advance(dt); n > 0; n--) {
+    const pace = lesson && this.opening < 0 ? lesson.look(r, controls.read(), Math.min(dt, 0.1)) : 1;
+    for (let n = this.opening >= 0 ? 0 : flow.advance(dt, pace); n > 0; n--) {
       course.update(r.s, r.time);
-      r.step(this.bot ? this.bot.play(r) : controls.read());
+      const keys = this.bot ? this.bot.play(r) : lesson ? lesson.step(r, controls.read()) : controls.read(); if (!keys) { flow.hold(); break; }
+      r.step(keys);
       controls.used();
     }
     for (const e of r.events) this.react(e);
@@ -294,6 +304,7 @@ async function main() {
   game.onTravel = (dt, x, y, z) => { if (Math.abs(z) < 60) picture.lens.move(dt, game.camera, x, y, z); };
   // The size that fitted last time is where the next start begins.
   const adapt = new Adapt(query.size && !query.has('trace') ? undefined : settings.scale), beat = new Beat().listen(); if (!adapt.highest) picture.setScale(adapt.scale);
+  const coach = new Coach(); game.known = learned(); game.onLearned = (known) => learn(game.known = [...known]);
   let state: State = 'title';
   // &weather=<name>: only this one; &weather=auto,<seconds>: so long after morning.
   const [asked, since] = (query.get('weather') ?? (query.size ? 'evening' : settings.weather)).split(',');
@@ -420,7 +431,7 @@ async function main() {
     if (GUARD) game.open(opened ? 0.72 : 0); else game.go();
     opened = true;
     picture.lens.reset();
-    ui.newRun();
+    ui.newRun(); coach.clear();
     ui.clear();
     if (game.world.map === 'forest') { void settle(); return; }
     state = 'play';
@@ -469,6 +480,8 @@ async function main() {
     else if (a === 'board') { wish = null; ui.leaders(); }
     else if (a === 'start') { if (state !== 'over' || overFor > 0.35) start(); }
     else if (a === 'city' || a === 'forest') { page = false; void travel(a); } else if (a === 'play') { page = false; void travel('both'); }
+    // Everything from the beginning once more, in a new run.
+    else if (a === 'learn') { learn(game.known = []); page = false; if (before === 'title') ui.onAction('play'); else start(); }
     else if (a === 'film') void watch();
     else if (a === 'resume') resume();
     else if (a === 'settings') ui.settings(); else if (a === 'controls') ui.controls(); else if (a === 'credits') ui.credits(); else if (a === 'map') ui.maps(settings.map);
@@ -481,7 +494,7 @@ async function main() {
     if (code === 'KeyC' && state === 'play') game.seat.outside = !game.seat.outside;
     if (state === 'film' || state === 'travel') return;
     if (page) { if (code === 'Escape') { board.stay(); page = false; if (power.chosen()) fit(); game.world.weather.choose(settings.weather); back(); } return; }
-    if (state === 'play') { if (code === 'Escape' || code === 'KeyP') pause(); else if (code === 'KeyR') start(); return; }
+    if (state === 'play') { if (code === 'Escape' || code === 'KeyP') pause(); else if (code === 'KeyR') start(); else if (code === 'Enter' && game.lesson?.school) game.lesson.skip(); return; }
     if (state === 'pause' && code === 'Escape') { resume(); return; }
     // A key still held from the fall must not start the next run at once.
     if ((code === 'Space' || code === 'KeyR') && !document.activeElement?.closest('.menu button:not([data-do="start"]):not([data-do="resume"]):not([data-do="play"]):not([data-do="map"])') && (state !== 'over' || overFor > 0.35)) {
@@ -517,6 +530,13 @@ async function main() {
   if (films) { if (INTRO) cinema.prepare('film/film.mp4'); ui.dark(1); }
   // &trace=…&self=<seed>: the self-driver plays the game itself, with all that a player sees.
   if (tracing && query.has('self')) { game.only = query.get('only')?.split(','); game.begin(Number(query.get('self')), true); game.seat.tour = false; ui.newRun(); ui.clear(); await settle(); }
+  // &trace=…&pupil=<seed>: somebody who has never played, and after a moment does what the screen says; &knows=<all but these>.
+  if (tracing && query.has('pupil')) {
+    const wants = query.get('knows')?.split(','); game.only = query.get('only')?.split(','); game.known = wants ? Object.keys(TASKS).filter((k) => !wants.includes(k)) : []; game.onLearned = (known) => { game.known = [...known]; };
+    game.begin(Number(query.get('pupil')), false); game.go(); ui.newRun(); ui.clear(); await settle(); let key = '', seen = 0, id = '';
+    const send = (type: string, code: string) => dispatchEvent(new KeyboardEvent(type, { code })), codes: Record<string, string> = { Space: 'Space', W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD' };
+    setInterval(() => { const l = game.lesson, t = l?.task && l.done < 0 ? l.task : null; if (t?.id !== id) { id = t?.id ?? ''; seen = 0; if (key) { send('keyup', key); key = ''; } } if (!t) return; if (++seen === 24) send('keydown', (key = codes[t.caps.at(-1)!])); }, 50);
+  }
   const heard = beat.find(); adapt.budget = budgetOf(heard); adapt.slowest = slowestOf(heard); if (query.has('trace')) console.info('budget', adapt.budget.toFixed(2));
   last = performance.now();
   renderer.setAnimationLoop(() => {
@@ -532,7 +552,7 @@ async function main() {
     if (state === 'over' && game.runner.vy < 0) game.still(); else game.frame(dt, controls); const t1 = performance.now();
     const r = game.runner, metres = far();
     if (state === 'play') {
-      ui.update(metres, game.score, game.course.placed.find((p) => r.s < p.s1), (1 - game.flow.scale) / 0.7, dt);
+      const piece = game.course.placed.find((p) => r.s < p.s1); ui.update(metres, game.score, piece, game.slow, dt, !!piece && !!game.lesson?.explains(piece)); coach.update(game.lesson, controls, dt); if (game.lesson?.over && !game.lesson.task && !game.lesson.school) game.lesson = null;
       const d = r.mode === 'car' ? r.drive : null; const f = r.mode === 'fly' ? r.flight : r.mode === 'bike' ? r.moto : null; ui.drive(Math.round((f?.speed ?? d?.speed ?? 0) * 3.6), d?.nitro ?? 0, (d?.burn ?? 0) > 0.3, d?.phase === 'drive' || !!f, !!f);
       if (r.mode === 'dead' && r.modeTime > (r.cause === 'fall' ? 1.1 : r.cause === 'caught' ? CATCH.over : game.guard.comes ? 9 : 1.15)) {
         state = 'over';

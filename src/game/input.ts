@@ -50,6 +50,10 @@ export class Controls {
     this.input.up = any(UP) || (this.driving && this.held.has('Space')); if (this.driving) this.input.down = any(DOWN);
     return this.input;
   }
+  get steer() { return this.input.steer; }
+  get up() { return this.input.up; }
+  get jumping() { return this.held.has('Space'); }
+  get sinking() { return DOWN.some((k) => this.held.has(k)); }
   /** Call after each step. */
   used() { this.input.jump = this.input.down = false; }
   clear() { this.held.clear(); this.used(); this.lookX = this.lookY = 0; }

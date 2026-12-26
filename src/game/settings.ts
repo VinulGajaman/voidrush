@@ -30,6 +30,11 @@ export const saveSettings = () => write('settings', settings);
 
 const far = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
 export const best = { distance: far(read<unknown>('best', 0)) };
+/** Whoever has come so far has learned it already. */
+const PLAYED = 600;
+/** The moves this player knows from the first run; null: this is somebody who has played before there were lessons. */
+export const learned = () => { const list = read<unknown>('learned', null); return Array.isArray(list) ? list.filter((k): k is string => typeof k === 'string') : best.distance >= PLAYED ? null : []; };
+export const learn = (list: Iterable<string>) => write('learned', [...list]);
 /** Reads what is kept under a name, or keeps something new there. */
 export const stored = <T,>(key: string, value: T, keep = false): T => { if (keep) { write(key, value); return value; } return read(key, value); };
 export interface Run { metres: number; style: number; day: number }

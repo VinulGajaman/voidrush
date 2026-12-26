@@ -33,7 +33,7 @@ const HINTS: Record<string, string> = {
   breach: 'Space to reach the cable. It goes right through the window', rope: 'Space to reach the rope, Space again to fly off', office: 'Jump straight through the window',
   billboard: 'Keep running. The billboard comes down just in time, stay in the middle', planks: 'The bridge breaks! Space at its end', train: 'Drop onto the train. S under the signals, Space up to the roof',
   girder: 'Stay on the steel. Space over the gap', gates: 'The gate is closing. S to slide through',
-  logs: 'Space to vault the logs', under: 'S to slide under the fallen tree', hill: 'Up the hill and over', cliff: 'Space at the rock to climb, Space again to pull up',
+  logs: 'Space to vault the logs', under: 'S to slide under the fallen tree', hill: 'Up the hill and over', cliff: 'Run off the edge: you land on your hands and roll. Space in the air adds a flip',
   rockwall: 'Space, then hold D to run along the rock. Space to kick off', mudslide: 'Mud! You slide by yourself. Space before the end', ledges: 'Space to climb from rock to rock', overhang: 'On the ledge, hold D to move along. Space to pull up',
   branch: 'Space to reach the branch, then Space to fly off', vine: 'Space to reach the vine, Space again to fly off', cable: 'Space to reach the cable, Space to let go', gapdive: 'Space, then S in the air to dive through the gap',
   falling: 'Keep running. The old giant falls just in time and becomes your bridge', oldbridge: 'The old bridge breaks! Space at its end', balance: 'Stay in the middle of the trunk. Space over the gap', hollow: 'Straight through the hollow giant. S to slide under the roots',
@@ -41,7 +41,10 @@ const HINTS: Record<string, string> = {
   heli: 'Space to grab the handle under the helicopter', wreck: 'Keep running straight: the ball opens the wall for you', collapse: 'The roof is falling! Stay in the middle, Space over the hole',
 };
 
-export type Action = 'film' | 'board' | 'name' | 'mine' | 'later' | 'reload' | 'play' | 'map' | 'start' | 'city' | 'forest' | 'resume' | 'settings' | 'controls' | 'credits' | 'back' | 'menu' | 'quit';
+/** All that is left to say where the lesson explains the keys. */
+const BRIEF: Record<string, string> = { fly: 'Dead end! Keep running, you jump by yourself' };
+
+export type Action = 'film' | 'board' | 'name' | 'mine' | 'later' | 'reload' | 'play' | 'map' | 'start' | 'city' | 'forest' | 'resume' | 'learn' | 'settings' | 'controls' | 'credits' | 'back' | 'menu' | 'quit';
 /** A line of the menu: what it does, its name, and what is said about it at the foot of the picture. */
 type Line = [Action, string, string];
 
@@ -135,7 +138,8 @@ export class Ui {
     const place = $('place'); if (record) void sends?.then(() => { const { board } = this, { rank } = board.sent; if (rank === undefined || board.waits || !board.me?.code || !place.isConnected) return; place.hidden = false; place.lastElementChild!.textContent = rank ? `Place ${rank}` : 'Below place 200'; });
   }
   controls() {
-    this.show(`<h1>Controls</h1><dl class="keys">${CONTROLS.map(([keys, text]) => `<dt>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</dt><dd>${text}</dd>`).join('')}</dl>${BACK}`);
+    this.show(`<h1>Controls</h1><dl class="keys">${CONTROLS.map(([keys, text]) => `<dt>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</dt><dd>${text}</dd>`).join('')}</dl><button class="back learn" data-do="learn">Practise them in a run</button>${BACK}`);
+    this.screen.querySelector<HTMLElement>('.back:last-child')?.focus({ preventScroll: true });
   }
   /** What happens once the player has a name. */
   private named: () => void = () => {};
@@ -237,7 +241,7 @@ export class Ui {
     this.car.classList.toggle('burns', burns);
   }
 
-  update(metres: number, score: Score, piece: { id: number; name: string; mirrored: boolean } | undefined, slow: number, dt: number) {
+  update(metres: number, score: Score, piece: { id: number; name: string; mirrored: boolean } | undefined, slow: number, dt: number, taught = false) {
     if (metres !== this.shownMetres) this.distance.textContent = String((this.shownMetres = metres));
     if (score.version !== this.shownScore) {
       this.shownScore = score.version;
@@ -248,12 +252,12 @@ export class Ui {
     } else if (this.styleLeft > 0 && (this.styleLeft -= dt) <= 0) this.style.classList.remove('on');
     if (piece && piece.id !== this.piece) {
       this.piece = piece.id;
-      const times = this.seen.get(piece.name) ?? 0, plain = HINTS[piece.name], text = piece.mirrored ? plain?.replace('hold D', 'hold A') : plain;
+      const times = this.seen.get(piece.name) ?? 0, plain = taught ? BRIEF[piece.name] : HINTS[piece.name], text = piece.mirrored ? plain?.replace('hold D', 'hold A') : plain;
       this.seen.set(piece.name, times + 1);
       if (text && times < 2) this.hint.textContent = text;
       this.hint.classList.toggle('on', !!text && times < 2); this.hintLeft = 9;
     } else if (this.hintLeft > 0 && (this.hintLeft -= dt) <= 0) this.hint.classList.remove('on');
-    this.flash.style.opacity = String(0.55 * slow);
+    this.flash.style.opacity = String(0.55 * Math.min(1, slow));
   }
 }
 
