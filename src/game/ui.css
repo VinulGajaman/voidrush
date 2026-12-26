@@ -145,6 +145,7 @@ select { font: inherit; padding: 0.4em 0.7em; border: 0; border-radius: 4px; bac
 
 .back { display: inline-flex; align-items: center; gap: 0.8em; margin-top: 5.4vh; padding: 0; border: 0; background: none; color: #e9eef2d9; font: 300 clamp(17px, 2.4vh, 26px)/1 Bahnschrift, "Segoe UI", sans-serif; cursor: pointer; }
 .back:hover { color: #fff; }
+.foot { gap: 1.2vh 2.4em; margin-top: 4vh; } .foot .back { margin: 0; }
 .credits { columns: 2; column-gap: 5vw; max-width: 1080px; } .credits p { font-size: clamp(14px, 1.8vh, 19px) !important; color: #e9eef2c7; } .credits .maker { column-span: all; margin-bottom: 3vh !important; font-size: clamp(18px, 2.7vh, 30px) !important; color: #fff; }
 .credits h2 { margin: 0 0 0.5em; font-size: clamp(16px, 2.2vh, 24px); font-weight: 400; } .credits h2:not(:first-of-type) { margin-top: 1.4em; } .credits p { break-inside: avoid; } .credits h2 { break-after: avoid; }
 @media (max-width: 900px) { .places { flex-direction: column; height: 66vh; } .place.city, .place.forest { clip-path: none; margin: 0 0 0.9vh; } #screen form, .credits { display: block; columns: 1; } fieldset { margin-bottom: 3vh; } .record { display: none; } }

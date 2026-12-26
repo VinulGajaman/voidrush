@@ -138,8 +138,8 @@ export class Ui {
     const place = $('place'); if (record) void sends?.then(() => { const { board } = this, { rank } = board.sent; if (rank === undefined || board.waits || !board.me?.code || !place.isConnected) return; place.hidden = false; place.lastElementChild!.textContent = rank ? `Place ${rank}` : 'Below place 200'; });
   }
   controls() {
-    this.show(`<h1>Controls</h1><dl class="keys">${CONTROLS.map(([keys, text]) => `<dt>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</dt><dd>${text}</dd>`).join('')}</dl><button class="back learn" data-do="learn">Practise them in a run</button>${BACK}`);
-    this.screen.querySelector<HTMLElement>('.back:last-child')?.focus({ preventScroll: true });
+    this.show(`<h1>Controls</h1><dl class="keys">${CONTROLS.map(([keys, text]) => `<dt>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</dt><dd>${text}</dd>`).join('')}</dl><div class="ways foot"><button class="go" data-do="learn">Practise them in a run</button>${BACK}</div>`);
+    this.screen.querySelector<HTMLElement>('.back')?.focus({ preventScroll: true });
   }
   /** What happens once the player has a name. */
   private named: () => void = () => {};
