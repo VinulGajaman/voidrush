@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Group, Mesh, SRGBColorSpace, type Material } from 'three/webgpu';
 import type { Art } from '../game/assets';
 import { layer } from '../game/layers';
+import { inRear } from './rear';
 import { Surface, T3, grey, noise, photo, plane, bend, shared, stillVelocity, type N } from '../game/surface';
 import { now, sky } from '../game/weather';
 import { roadLight, streaks } from './light';
@@ -18,7 +19,7 @@ class Heap {
   quad(a: number, b: number, c: number, d: number) { this.i.push(a, b, c, a, c, d); }
   mesh(material: Material) {
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(this.n), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(this.t), 2)); g.setAttribute('kind', new BufferAttribute(new Float32Array(this.k), 1)); g.setIndex(this.i); g.computeBoundingSphere();
-    const m = new Mesh(g, material); m.castShadow = m.receiveShadow = true; layer(m, 'large'); return m;
+    const m = new Mesh(g, material); m.castShadow = m.receiveShadow = true; layer(m, 'large'); inRear(m); return m;
   }
 }
 

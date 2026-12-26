@@ -4,7 +4,8 @@ import { Surface, T3, noise, shared, type N, raised } from '../game/surface';
 import { now, sky } from '../game/weather';
 import { bend as bent, cracks } from './bend';
 import { covered, roadLight } from './light';
-import { follow, here, surrounded } from './mirror';
+import { surrounded } from './mirror';
+import { rearView } from './rear';
 import { SHEET } from './rain';
 const { Fn, If, abs, attribute, cos, float, floor, fract, fwidth, mix, normalGeometry, normalWorld, positionGeometry, positionView, positionViewDirection, positionWorld, saturate, select, sin, smoothstep, step, texture, uniform, uniformArray, varying, vec2, vec3 } = T3;
 
@@ -31,15 +32,13 @@ const colours = palette.map((p) => new Vector4(p[1] as number, p[2] as number, p
 const flatOn = () => { const n = abs(normalGeometry), p = positionGeometry; return select(n.y.greaterThan(n.x.max(n.z)), p.xz, select(n.x.greaterThan(n.z), p.zy, p.xy)); };
 const is = (kind: N, k: number) => step(abs(kind.sub(k)), 0.5);
 
-/** What the mirrors show: the way behind the car, followed ray by ray. */
 /** The way the three mirrors look in the world (inside, left, right), turned as the driver has set them, and x of the middle of the car. */
 export const mirrors = { inner: uniform(new Vector3(0, 0, 1)), left: uniform(new Vector3(0, 0, 1)), right: uniform(new Vector3(0, 0, 1)), mid: uniform(0) };
 const behind: N = Fn(([mirror, inner]: [N, N]) => {
   const out = vec3(0).toVar();
   If(mirror.greaterThan(0.5), () => {
-    const d = T3.reflect(positionWorld.sub(T3.cameraPosition).normalize(), mix(select(positionWorld.x.lessThan(mirrors.mid), mirrors.left, mirrors.right), mirrors.inner, inner)), hit = follow(positionWorld, d, float(0.02), here.mid, here.lean, here.bridge, float(1), float(0.003)), up = saturate(d.y.mul(2.2));
-    const veil = noise(vec2(T3.atan(d.x, d.z).mul(0.5), d.y.mul(1.7))), open = mix(mix(sky.hazeCool, sky.hazeFlat, sky.flat), mix(sky.cloudDark, sky.cloudLit, veil.y), up.sqrt());
-    out.assign(mix(open, hit.rgb, hit.a).mul(vec3(0.8, 0.84, 0.86)));
+    const d = T3.reflect(positionWorld.sub(T3.cameraPosition).normalize(), mix(select(positionWorld.x.lessThan(mirrors.mid), mirrors.left, mirrors.right), mirrors.inner, inner));
+    out.assign(rearView(positionWorld, d).mul(vec3(0.86, 0.89, 0.9)));
   });
   return out;
 });

@@ -5,6 +5,7 @@ import type { Art } from './assets';
 import type { Builder } from './build';
 import { LAYER } from './layers';
 import { inMirror } from './mirror';
+import { inRear } from '../car/rear';
 import { power } from './power';
 import { T3, noise, shared, type N, grain } from './surface';
 import { SUN, now, sky as mood } from './weather';
@@ -155,7 +156,7 @@ export class Air {
     this.dome.frustumCulled = false;
     this.dome.renderOrder = 10;
     scene.add(this.dome);
-    inMirror(this.dome, this.sun);
+    inMirror(this.dome, this.sun); inRear(this.dome, this.sun);
 
     // Haze grows with distance, is thicker low down and glows toward the sun.
     const ray = positionWorld.sub(shared.eye), far = ray.length(), d = ray.div(far.max(0.01));
@@ -186,7 +187,7 @@ export class Air {
     s.shadowNode = this.csm;
     // Sunlight comes back up from bright floors and warms whatever looks down.
     this.bounce.intensity = 1;
-    inMirror(this.bounce);
+    inMirror(this.bounce); inRear(this.bounce);
     scene.add(this.sun, this.sun.target, this.bounce);
     this.sun.position.copy(SUN);
   }

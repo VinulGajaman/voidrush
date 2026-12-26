@@ -3,6 +3,7 @@ import { Vector4, AdditiveBlending, Color, Group, InstancedMesh, LatheGeometry, 
 import { meshesOf, type Art } from '../game/assets';
 import { clearGlass, dust, Glass } from '../game/glass';
 import { layer } from '../game/layers';
+import { inRear } from './rear';
 import { Surface, T3, noise, shared, stillVelocity, type N } from '../game/surface';
 import { now, sky } from '../game/weather';
 import type { Course } from '../sim/course';
@@ -67,9 +68,9 @@ export class Show {
     for (const [kind, n] of [['sedan', 5], ['suv', 4], ['compact', 4], ['truck', 4], ['security', 2]] as const) for (let i = 0; i < n; i++) {
       const mesh = new Mesh(cars.get(kind)!.geometry as BufferGeometry, paint), looks: Looks = { tint: TINTS[this.pool.length % TINTS.length], angle: 0, brake: 0, turn: 0, rush: 0, lamp: 0, mid: new Vector3(), lean: new Vector2() };
       if (kind === 'security') looks.tint = new Color('#0b0d10'); if (kind === 'truck') looks.tint = [new Color('#c9c8c2'), new Color('#7d2a18'), new Color('#2f4a5c'), new Color('#b8b29f')][i];
-      mesh.name = kind; mesh.userData.looks = looks; mesh.userData.bend = new Vector4(0, 0, 0, 1 + this.pool.length); mesh.castShadow = mesh.receiveShadow = true; layer(mesh, 'small'); mesh.visible = false; this.stage.add(mesh); this.pool.push({ mesh, looks, kind });
+      mesh.name = kind; mesh.userData.looks = looks; mesh.userData.bend = new Vector4(0, 0, 0, 1 + this.pool.length); mesh.castShadow = mesh.receiveShadow = true; layer(mesh, 'small'); inRear(mesh); mesh.visible = false; this.stage.add(mesh); this.pool.push({ mesh, looks, kind });
     }
-    const many = (g: BufferGeometry, m: Material, n: number) => { const i = new InstancedMesh(g, m, n); i.castShadow = i.receiveShadow = true; i.frustumCulled = false; i.count = 0; layer(i, 'small'); this.stage.add(i); return i; };
+    const many = (g: BufferGeometry, m: Material, n: number) => { const i = new InstancedMesh(g, m, n); i.castShadow = i.receiveShadow = true; i.frustumCulled = false; i.count = 0; layer(i, 'small'); inRear(i); this.stage.add(i); return i; };
     const V2 = (l: number[][]) => l.map(([a, b]) => new Vector2(a, b));
     this.barrels = many(new LatheGeometry(V2([[0, -0.475], [0.3, -0.475], [0.3, -0.4], [0.26, -0.38], [0.245, -0.1], [0.255, -0.09], [0.24, 0.16], [0.25, 0.17], [0.225, 0.42], [0.2, 0.475], [0, 0.475]]), 18), barrelMaterial(), 48);
     const wall = new LatheGeometry(V2([[0, -0.475], [0.424, -0.475], [0.424, -0.38], [0.2, -0.1], [0.14, 0.475], [0, 0.475]]), 4).rotateY(PI / 4); this.blocks = many(wall.toNonIndexed(), blockMaterial(), 40); this.blocks.geometry.computeVertexNormals();
@@ -245,9 +246,9 @@ export class Show {
 }
 /** The way the steering column points, from the wheel to the driver, and the way the windshield looks. */
 export { COLUMN };
-/** How a driver sets a mirror at `c`: from the eyes it shows the way straight behind, a touch outward and down. */
-const set = (x: number, y: number, z: number, out: number) => new Vector3(-0.324 - x, 0.79 - y, -0.062 - z).normalize().add(new Vector3(out, -0.035, 1).normalize()).normalize();
-const MIRRORS = [[mirrors.inner, set(0, 0.842, -0.394, 0)], [mirrors.left, set(-0.96, 0.754, -0.683, -0.09)], [mirrors.right, set(0.96, 0.754, -0.683, 0.09)]] as const;
+/** How a driver sets a mirror at `c`: from the eyes it shows the way straight behind, a touch outward, with the end of the road in the middle. */
+const set = (x: number, y: number, z: number, out: number) => new Vector3(-0.324 - x, 0.79 - y, -0.062 - z).normalize().add(new Vector3(out, 0.012, 1).normalize()).normalize();
+export const MIRRORS = [[mirrors.inner, set(0, 0.842, -0.394, 0)], [mirrors.left, set(-0.96, 0.754, -0.683, -0.09)], [mirrors.right, set(0.96, 0.754, -0.683, 0.09)]] as const;
 const PANE = new Vector3(0, 0.963, -0.268).normalize();
 void ROOF;
 

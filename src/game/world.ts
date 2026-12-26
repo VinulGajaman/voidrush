@@ -18,6 +18,7 @@ import { LAYER, layer } from './layers';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { INNER, OUT, dress, isRoof, openPart, rackOver } from './dressing';
 import { inMirror } from './mirror';
+import { inRear } from '../car/rear';
 import { Water } from './water';
 import { Wind, gustAt } from './wind';
 import { HIGH, lampHere, lampsOf, placeLamps } from './lamps';
@@ -110,7 +111,7 @@ export class World {
     this.bars = this.many(new InstancedMesh(new CylinderGeometry(0.5, 0.5, 1, 18), markMaterial(), MAX_BARS));
     this.flags = this.many(new InstancedMesh(new PlaneGeometry(1.7, 1.05, 24, 12).translate(0.88, 0, 0), flagMaterial(), 24));
     town.add(this.bars, this.flags);
-    inMirror(this.things.mesh, this.bars, this.flags);
+    inMirror(this.things.mesh, this.bars, this.flags); inRear(this.roofs.mesh, this.things.mesh);
     this.loadProps(town, art);
     new Wind(town);
     this.water = new Water(scene);
@@ -160,7 +161,7 @@ export class World {
       const list = draw.map(([geometry, material]) => {
         const i = this.many(new InstancedMesh(geometry, material, name === 'railing' ? 260 : MAX_EACH));
         i.name = name;
-        if ((REACH[name] ?? 0) >= 130) inMirror(i);
+        if ((REACH[name] ?? 0) >= 130) { inMirror(i); inRear(i); }
         scene.add(i);
         return i;
       });

@@ -1,5 +1,5 @@
 import { shared } from './game/surface';
-import { type Camera, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
+import { type Camera, type Material, type Object3D, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu';
 import { Adapt, Beat, budgetOf, slowestOf } from './game/adapt';
 import { calmDown, stir } from './game/calm';
 import { Clock, guess } from './game/clock';
@@ -7,6 +7,7 @@ import { Builder } from './game/build';
 import { loadArt, type Art } from './game/assets';
 import { Picture } from './game/picture';
 import { Mirror } from './game/mirror';
+import { HANG, Rear } from './car/rear';
 import { Sound } from './game/audio';
 import { Body } from './game/body';
 import { Head, type View } from './game/camera';
@@ -49,7 +50,7 @@ export class Game {
   readonly body: Body;
   readonly guard: Guard | Nobody;
   readonly seat: Seat;
-  readonly mirror = new Mirror();
+  readonly mirror = new Mirror(); private rear = new Rear();
   readonly flow = new TimeFlow();
   /** 0 to 1: how much time stands still. */
   get slow() { return Math.min(1.25, (1 - this.flow.scale) / 0.7); }
@@ -164,7 +165,8 @@ export class Game {
   still() { this.jumped = false; this.world.look(this.camera, 0, true); }
 
   /** The mirrored world in the water, drawn before the picture itself. */
-  reflect(dt: number, always = false) { if (this.world.map === 'forest') return; this.mirror.draw(this.renderer, this.scene, this.camera, this.course, this.view.s, this.view.y, this.world.originS, dt, always); }
+  reflect(dt: number, always = false) { if (this.world.map === 'forest') return; this.mirror.draw(this.renderer, this.scene, this.camera, this.course, this.view.s, this.view.y, this.world.originS, dt, always); const { seat, world: { show } } = this; if (always || (seat.active && seat.shot !== 'rear')) this.rear.draw(this.renderer, this.scene, show.spot(this.hung, HANG.x, HANG.y, HANG.z), show.body.quaternion, always); }
+  private hung = new Vector3();
 
   /** Moves everything on by one picture. */
   frame(dt: number, controls: Controls) {

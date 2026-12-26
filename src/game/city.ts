@@ -9,6 +9,7 @@ import type { Art } from './assets';
 import { Boxes, boxLook, packed, styleOf } from './boxes';
 import { layer } from './layers';
 import { inMirror } from './mirror';
+import { inRear } from '../car/rear';
 import { cityMaterial, wallTint } from './materials';
 import { Surface, T3, bend, f1, noise, photo, plane, shared, stillVelocity, waveTexture, grey, type N } from './surface';
 import { now, sky } from './weather';
@@ -63,7 +64,7 @@ export class City {
     [this.cars, this.trees, this.relief.mesh, this.houses.mesh, this.beyond.mesh, this.far.mesh, this.skyline.mesh, this.street, this.beach, this.sea].forEach((o, i) => { o.renderOrder = 1 + i * 0.5; });
     layer(this.houses.mesh, 'large');
     layer(this.relief.mesh, 'small');
-    inMirror(this.houses.mesh, this.beyond.mesh, this.far.mesh, this.skyline.mesh, this.sea);
+    inMirror(this.houses.mesh, this.beyond.mesh, this.far.mesh, this.skyline.mesh, this.sea); inRear(this.houses.mesh, this.beyond.mesh, this.far.mesh, this.skyline.mesh, this.sea, this.street);
     scene.add(this.houses.mesh, this.relief.mesh, this.beyond.mesh, this.far.mesh, this.skyline.mesh);
   }
 
